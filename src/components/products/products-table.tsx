@@ -162,7 +162,7 @@ export function ProductsTable({
             <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} /> My products
           </label>
           <label className="flex h-9 items-center gap-2 rounded-control border border-slate-200 bg-white px-3 text-body text-slate-700">
-            <Checkbox checked={overdue} onCheckedChange={(v) => setOverdue(v === true)} /> Overdue
+            <Checkbox checked={overdue} onCheckedChange={(v) => setOverdue(v === true)} /> Late
           </label>
           <label className={cn("flex h-9 items-center gap-2 rounded-control border border-slate-200 bg-white px-3 text-body text-slate-700", stage !== "ALL" && "opacity-50")}>
             <Checkbox checked={showKilled || stage === "KILLED"} disabled={stage !== "ALL"} onCheckedChange={(v) => setShowKilled(v === true)} /> Dropped

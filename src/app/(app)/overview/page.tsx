@@ -85,11 +85,11 @@ export default async function OverviewPage() {
 
         <section className="surface rounded-panel p-4 sm:p-5" aria-labelledby="overdue">
           <h2 id="overdue" className="mb-3 flex items-center gap-2 text-section text-slate-900">
-            <AlertTriangleIcon className="size-4 text-rose-600" /> Overdue tasks
+            <AlertTriangleIcon className="size-4 text-rose-600" /> Late tasks
           </h2>
           {o.overdue.length === 0 ? (
             <p className="flex items-center gap-2 text-body text-slate-600">
-              <CheckCircle2Icon className="size-4 text-emerald-600" /> Nothing overdue. Nice.
+              <CheckCircle2Icon className="size-4 text-emerald-600" /> Nothing late. Nice.
             </p>
           ) : (
             <ul className="-mx-2 divide-y divide-slate-100">

@@ -225,6 +225,11 @@ export const FOLLOW_UP_LABELS: Record<FollowUpKind, string> = {
   OTHER: "Something else",
 };
 
+/** A creative batch as people call it: its name, or "First creatives" for the unnamed first one. */
+export function batchTitle(b: { number: number; name: string | null }): string {
+  return b.name || (b.number === 1 ? "First creatives" : `Batch #${b.number}`);
+}
+
 /** Which group a creative task belongs to on the board. */
 export type BoardGroup = "website" | "metaAds" | "videos";
 export function boardGroupOf(type: TaskType): BoardGroup | null {

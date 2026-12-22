@@ -10,6 +10,7 @@ export type NotificationDTO = {
   type: string;
   message: string;
   productId: string | null;
+  productName: string | null;
   read: boolean;
   createdAt: string;
   actor: { name: string; avatarColor: string; avatarAssetId: string | null } | null;
@@ -21,7 +22,7 @@ export const fetchNotificationsAction = defineAction({
   schema: z.object({}).optional(),
   run: async (_input, { user }) => {
     const [items, unread] = await Promise.all([
-      db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 30 }),
+      db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 60, include: { product: { select: { name: true } } } }),
       db.notification.count({ where: { userId: user.id, readAt: null } }),
     ]);
     const actorIds = [...new Set(items.map((i) => i.actorId).filter((x): x is string => Boolean(x)))];
@@ -35,6 +36,7 @@ export const fetchNotificationsAction = defineAction({
         type: n.type,
         message: n.message,
         productId: n.productId,
+        productName: n.product?.name ?? null,
         link: n.link,
         read: n.readAt !== null,
         createdAt: n.createdAt.toISOString(),

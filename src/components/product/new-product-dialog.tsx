@@ -3,17 +3,18 @@
 import { useState, useTransition } from "react";
 import { FlaskConicalIcon, PlusIcon, RocketIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
-import type { Priority, TaskType } from "@/generated/prisma/enums";
+import type { TaskType } from "@/generated/prisma/enums";
 import { BrandPicker } from "@/components/common/brand-picker";
 import { Field, fieldA11y } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CREATIVE_TYPES, PRIORITIES, PRIORITY_LABELS, TASK_TYPE_LABELS } from "@/lib/domain/labels";
+import { CREATIVE_TYPES, TASK_TYPE_LABELS } from "@/lib/domain/labels";
 import { createProductAction, createRunningProductAction } from "@/lib/server/actions/product";
 import { cn } from "@/lib/utils";
+import { PictureField } from "./picture-field";
+import { SimilarProducts } from "./similar-products";
 import { useNavRouter } from "@/components/shell/nav-progress";
 
 type Brand = { id: string; name: string; color: string };
@@ -48,7 +49,8 @@ export function NewProductDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto">
+      {/* A click beside the window must not throw away what was typed. */}
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-xl overflow-y-auto" onInteractOutside={(e) => e.preventDefault()}>
         {open ? (
           <NewProductForm brands={brands} canResearch={canResearch} canRunning={canRunning} initialMode={initialMode} initialWithBatch={initialWithBatch} onDone={() => onOpenChange(false)} />
         ) : null}
@@ -88,7 +90,6 @@ export function NewProductForm({
   const [oldImages, setOldImages] = useState<string[]>([]);
   const [oldVideos, setOldVideos] = useState<string[]>([]);
   const [withBatch, setWithBatch] = useState(embedded || initialWithBatch);
-  const [priority, setPriority] = useState<Priority>("MEDIUM");
   const [links, setLinks] = useState<string[]>([]);
   const [batchName, setBatchName] = useState("New creatives");
   const [types, setTypes] = useState<TaskType[]>(["WEBSITE_IMAGE", "AD_IMAGE_VERTICAL", "VIDEO_MAIN"]);
@@ -102,7 +103,7 @@ export function NewProductForm({
     startTransition(async () => {
       const r =
         mode === "research"
-          ? await createProductAction({ brandId, name, supplierUrl, imageUrl, priority, referenceLinks: links })
+          ? await createProductAction({ brandId, name, supplierUrl })
           : await createRunningProductAction({
               brandId,
               name,
@@ -111,7 +112,6 @@ export function NewProductForm({
               oldImageAssets: oldImages,
               oldVideoAssets: oldVideos,
               referenceLinks: links,
-              priority,
               withBatch,
               batchName,
               types,
@@ -122,7 +122,7 @@ export function NewProductForm({
         toast.error(r.error);
         return;
       }
-      toast.success(r.message ?? "Product added", { description: mode === "research" ? "Fill in the research, then submit." : undefined });
+      toast.success(r.message ?? "Product added", { description: mode === "research" ? "Fill in the research. It saves by itself." : undefined });
       onDone();
       router.push(`/products/${r.data!.id}${mode === "running" ? (withBatch ? "?phase=images" : "?phase=ads") : ""}`);
     });
@@ -135,7 +135,7 @@ export function NewProductForm({
           <DialogTitle>Add Product</DialogTitle>
           <DialogDescription>
             {mode === "research"
-              ? "A new product: name it now, then fill in the supplier link, prices and weight on the next screen and submit for review."
+              ? "Brand and name first. The research form opens next (picture, prices, weight, links) and saves by itself."
               : "An older product that's already selling: no research or approval. It's listed as Live with its old creatives; you can also ask for new ones."}
           </DialogDescription>
         </DialogHeader>
@@ -178,20 +178,17 @@ export function NewProductForm({
       <Field id="np-name" label="Product name *" error={err("name")}>
         <Input {...fieldA11y("np-name", err("name"))} value={name} onChange={(e) => setName(e.target.value)} autoFocus placeholder="e.g. Foldable LED desk lamp" />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {mode === "running" ? (
-          <Field id="np-web" label="Product URL (website)" error={err("websiteUrl")}>
-            <Input {...fieldA11y("np-web", err("websiteUrl"))} value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} inputMode="url" placeholder="https://yourshop.com/product/…" />
-          </Field>
-        ) : (
-          <Field id="np-supplier" label="Supplier link (optional)" error={err("supplierUrl")}>
-            <Input {...fieldA11y("np-supplier", err("supplierUrl"))} value={supplierUrl} onChange={(e) => setSupplierUrl(e.target.value)} inputMode="url" placeholder="https://detail.1688.com/…" />
-          </Field>
-        )}
-        <Field id="np-image" label="Picture link (optional)" hint="Used as the product picture" error={err("imageUrl")}>
-          <Input {...fieldA11y("np-image", err("imageUrl"), true)} value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} inputMode="url" placeholder="https://…" />
+      {mode === "running" ? (
+        <Field id="np-web" label="Product URL (website)" error={err("websiteUrl")}>
+          <Input {...fieldA11y("np-web", err("websiteUrl"))} value={websiteUrl} onChange={(e) => setWebsiteUrl(e.target.value)} inputMode="url" placeholder="https://yourshop.com/product/…" />
         </Field>
-      </div>
+      ) : (
+        <Field id="np-supplier" label="Supplier link (optional)" hint="Also checks if this product is already in the tool" error={err("supplierUrl")}>
+          <Input {...fieldA11y("np-supplier", err("supplierUrl"), true)} value={supplierUrl} onChange={(e) => setSupplierUrl(e.target.value)} inputMode="url" placeholder="https://detail.1688.com/…" />
+        </Field>
+      )}
+      <SimilarProducts name={name} supplierUrl={mode === "research" ? supplierUrl : ""} />
+      {mode === "running" ? <PictureField id="np-image" value={imageUrl} onChange={setImageUrl} error={err("imageUrl")} /> : null}
       {mode === "running" ? (
         <>
           <LinkList id="np-oldimg" title="Old image assets" hint="Existing product photos, ad images, Drive folders" links={oldImages} onChange={setOldImages} error={err("oldImageAssets")} />
@@ -199,7 +196,7 @@ export function NewProductForm({
         </>
       ) : null}
 
-      <LinkList id="np-res" title="Resources" hint="Reference ads, videos, competitor listings" links={links} onChange={setLinks} error={err("referenceLinks")} />
+      {mode === "running" ? <LinkList id="np-res" title="Resources" hint="Reference ads, videos, competitor listings" links={links} onChange={setLinks} error={err("referenceLinks")} /> : null}
 
       {mode === "running" ? (
         <section className="grid gap-3 rounded-panel bg-slate-50 p-3 ring-1 ring-slate-200 ring-inset" aria-label="New creatives">
@@ -236,29 +233,14 @@ export function NewProductForm({
           </>
           ) : null}
         </section>
-      ) : (
-        <Field id="np-priority" label="Priority">
-          <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>
-            <SelectTrigger id="np-priority">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PRIORITIES.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {PRIORITY_LABELS[p]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-      )}
+      ) : null}
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone}>
           Cancel
         </Button>
         <Button type="submit" disabled={pending || !brandId || name.trim().length < 2 || (mode === "running" && withBatch && (types.length === 0 || !dueDate))}>
-          {mode === "research" ? "Add & start research" : embedded ? "Add product & request creatives" : withBatch ? "Add & send creatives" : "Add product"}
+          {mode === "research" ? "Start research" : embedded ? "Add product & request creatives" : withBatch ? "Add & send creatives" : "Add product"}
         </Button>
       </DialogFooter>
     </form>

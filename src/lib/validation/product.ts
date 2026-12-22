@@ -31,6 +31,16 @@ const optionalUrl = z
   .optional()
   .transform((v) => (v ? v : null));
 
+/** A picture uploaded to this app ("/api/assets/<id>"). */
+const uploadedPicture = z.string().trim().regex(/^\/api\/assets\/[a-z0-9]{10,40}$/);
+
+/** The product picture: uploaded here, or a link to a picture elsewhere. */
+const pictureUrl = z
+  .union([uploadedPicture, urlSchema, z.literal("")], { error: "Upload a picture, or paste a full link starting with https://" })
+  .nullable()
+  .optional()
+  .transform((v) => (v ? v : null));
+
 /** Optional money: "" → null; otherwise a non-negative decimal with ≤ 2 places. */
 const optionalMoney = (label: string, max: number) =>
   z
@@ -56,7 +66,7 @@ export const researchFieldsSchema = z.object({
   brandId: z.string().trim().max(64).optional().nullable().transform((v) => v || null),
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(120, "Name is too long"),
   supplierUrl: optionalUrl,
-  imageUrl: optionalUrl,
+  imageUrl: pictureUrl,
   chinaPriceBdt: optionalMoney("China price", 1_000_000),
   weightKg: optionalWeight,
   shippingMethod: z.enum(ShippingMethod).nullable().optional().or(z.literal("")).transform((v) => v || null),
@@ -80,6 +90,12 @@ export const createProductSchema = researchFieldsSchema.refine((v) => Boolean(v.
   path: ["brandId"],
 });
 export const updateResearchSchema = researchFieldsSchema.extend({ productId: idSchema });
+export const similarProductsSchema = z.object({
+  name: z.string().trim().max(120).default(""),
+  supplierUrl: z.string().trim().max(2000).default(""),
+  /** The product being edited (never its own duplicate). */
+  excludeId: idSchema.optional(),
+});
 export const productIdSchema = z.object({ productId: idSchema });
 export const toggleChecklistSchema = z.object({ itemId: idSchema, checked: z.boolean() });
 export const reviewDecisionSchema = z.object({
@@ -97,7 +113,7 @@ export const createRunningProductSchema = z
     brandId: z.string().trim().min(1, "Choose the brand").max(64),
     name: z.string().trim().min(2, "Name must be at least 2 characters").max(120, "Name is too long"),
     websiteUrl: optionalUrl,
-    imageUrl: optionalUrl,
+    imageUrl: pictureUrl,
     oldImageAssets: z.array(urlSchema).max(30, "Up to 30 links").default([]),
     oldVideoAssets: z.array(urlSchema).max(30, "Up to 30 links").default([]),
     referenceLinks: z.array(urlSchema).max(20, "Up to 20 links").default([]),

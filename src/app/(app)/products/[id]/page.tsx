@@ -46,6 +46,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
         focusTaskId={task}
         initialPhase={phase}
         openReady={sp.ready === "1"}
+        openBrief={sp.brief === "1"}
       />
     </>
   );

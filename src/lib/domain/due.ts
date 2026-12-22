@@ -8,8 +8,32 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type DueBucket = "overdue" | "today" | "upcoming";
 
-export function dueAtFrom(start: Date, slaHours: number | null | undefined): Date | null {
+/** Days nobody works: weekly days off (0 = Sunday … 5 = Friday) and holidays (Dhaka dates, YYYY-MM-DD). */
+export type DaysOff = { weekly: readonly number[]; holidays: readonly string[] };
+
+export function isDayOff(date: Date, off: DaysOff): boolean {
+  const local = new Date(date.getTime() + DHAKA_OFFSET_MS);
+  return off.weekly.includes(local.getUTCDay()) || off.holidays.includes(local.toISOString().slice(0, 10));
+}
+
+/**
+ * Due date = start + the task type's hours, not counting days off: a task given on Thursday afternoon with 24 hours is
+ * due on Saturday afternoon when Friday is off. Working days count in full (no office hours).
+ */
+export function dueAtFrom(start: Date, slaHours: number | null | undefined, off: DaysOff = { weekly: [], holidays: [] }): Date | null {
   if (!slaHours || slaHours <= 0) return null;
+  let left = slaHours * 60 * 60 * 1000;
+  let at = start;
+  // Two years of days is far beyond any limit; it only guards against "every day is off".
+  for (let i = 0; i < 730; i++) {
+    const nextDay = new Date(startOfDhakaDay(at).getTime() + DAY_MS);
+    if (!isDayOff(at, off)) {
+      const today = nextDay.getTime() - at.getTime();
+      if (left < today) return new Date(at.getTime() + left);
+      left -= today;
+    }
+    at = nextDay;
+  }
   return new Date(start.getTime() + slaHours * 60 * 60 * 1000);
 }
 
@@ -18,36 +42,37 @@ export function dhakaDayNumber(date: Date): number {
   return Math.floor((date.getTime() + DHAKA_OFFSET_MS) / DAY_MS);
 }
 
-/** Overdue = past its due time; today = later today (Dhaka); otherwise upcoming. */
+/** Late = its due day (Dhaka) has passed; today = due any time today, even if the hour has passed; otherwise upcoming. */
 export function dueBucket(dueAt: Date | null, now: Date): DueBucket | null {
   if (!dueAt) return null;
-  if (dueAt.getTime() < now.getTime()) return "overdue";
-  if (dhakaDayNumber(dueAt) === dhakaDayNumber(now)) return "today";
-  return "upcoming";
+  const days = daysLate(dueAt, now);
+  return days > 0 ? "overdue" : days === 0 ? "today" : "upcoming";
 }
+
+/** Whole Dhaka days since the due day: 0 = due today, 1 = due yesterday, negative = still to come. */
+export function daysLate(dueAt: Date, now: Date): number {
+  return dhakaDayNumber(now) - dhakaDayNumber(dueAt);
+}
+
+/** From this many days on, late work is "very late" and listed on its own at the top of Home. */
+export const VERY_LATE_DAYS = 3;
 
 /** Start of the given Dhaka calendar day, as a UTC instant. */
 export function startOfDhakaDay(date: Date): Date {
   return new Date(dhakaDayNumber(date) * DAY_MS - DHAKA_OFFSET_MS);
 }
 
-/** A due pill label such as "Overdue 2d", "Due 5:00 pm", "Tomorrow", "Nov 12". */
+/** A due pill label such as "2 days late", "Due 5:00 pm", "Was due 9:00 am", "Due tomorrow 6:00 pm", "Due 12 Nov". */
 export function dueLabel(dueAt: Date, now: Date): string {
-  const bucket = dueBucket(dueAt, now)!;
-  if (bucket === "overdue") {
-    const hours = Math.floor((now.getTime() - dueAt.getTime()) / 3_600_000);
-    if (hours < 1) return "Overdue";
-    if (hours < 24) return `Overdue ${hours}h`;
-    return `Overdue ${Math.floor(hours / 24)}d`;
-  }
+  const late = daysLate(dueAt, now);
+  if (late > 0) return `${late} day${late === 1 ? "" : "s"} late`;
   const time = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Dhaka",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
   }).format(dueAt);
-  if (bucket === "today") return `Due ${time}`;
-  const days = dhakaDayNumber(dueAt) - dhakaDayNumber(now);
-  if (days === 1) return `Due tomorrow ${time}`;
+  if (late === 0) return dueAt.getTime() < now.getTime() ? `Was due ${time}` : `Due ${time}`;
+  if (late === -1) return `Due tomorrow ${time}`;
   return `Due ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", day: "numeric", month: "short" }).format(dueAt)}`;
 }

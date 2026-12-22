@@ -7,6 +7,7 @@ import { CHANGE_TARGET, type Plan, type TaskChange } from "@/lib/domain/workflow
 import type { Tx } from "../db";
 import { ActionError } from "../action";
 import { autoAssign } from "./assign";
+import { daysOff } from "./days-off";
 import { activeAdminIds, logEvents, notify, type EventInput, type NotificationInput } from "./events";
 
 export const CONFLICT_MESSAGE = "Someone else changed this just now. Refresh and try again.";
@@ -44,7 +45,7 @@ async function slaMap(tx: Tx): Promise<Map<TaskType, number>> {
  */
 export async function applyPlan(tx: Tx, plan: Plan, ctx: ApplyContext): Promise<ApplyResult> {
   const { actorId, product, now } = ctx;
-  const sla = await slaMap(tx);
+  const [sla, off] = [await slaMap(tx), await daysOff(tx)];
   const events: EventInput[] = [];
   const notes: NotificationInput[] = [];
   const result: ApplyResult = { createdTasks: [], unlocked: [] };
@@ -64,7 +65,7 @@ export async function applyPlan(tx: Tx, plan: Plan, ctx: ApplyContext): Promise<
       switch (change.kind) {
         case "unlock":
           data.unlockedAt = now;
-          data.dueAt = dueAtFrom(now, sla.get(task.type));
+          data.dueAt = dueAtFrom(now, sla.get(task.type), off);
           break;
         case "submit":
           data.submittedAt = now;
@@ -87,7 +88,7 @@ export async function applyPlan(tx: Tx, plan: Plan, ctx: ApplyContext): Promise<
         case "reopen":
           data.revisionNote = change.note;
           data.unlockedAt = now;
-          data.dueAt = dueAtFrom(now, sla.get(task.type));
+          data.dueAt = dueAtFrom(now, sla.get(task.type), off);
           data.approvedAt = null;
           data.approvedById = null;
           break;
@@ -166,7 +167,7 @@ export async function applyPlan(tx: Tx, plan: Plan, ctx: ApplyContext): Promise<
       const assigneeId =
         nt.assigneeId && activeExplicit.has(nt.assigneeId) ? nt.assigneeId : (autoByKey.get(nt.key) ?? null);
       const unlocked = nt.status === "TODO";
-      const dueAt = unlocked ? (nt.dueAt !== undefined && nt.dueAt !== null ? nt.dueAt : dueAtFrom(now, sla.get(nt.type))) : null;
+      const dueAt = unlocked ? (nt.dueAt !== undefined && nt.dueAt !== null ? nt.dueAt : dueAtFrom(now, sla.get(nt.type), off)) : null;
       const checklist = snapshotChecklist(templates.filter((t) => t.taskType === nt.type));
       const task = await tx.task.create({
         data: {

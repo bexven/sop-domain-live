@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { PRIORITIES, PRIORITY_LABELS } from "@/lib/domain/labels";
 import type { ShippingMethodKey } from "@/lib/domain/margin";
 import { overrideProductAction } from "@/lib/server/actions/exceptions";
+import { PictureField } from "./picture-field";
 import type { ProductDetail } from "@/lib/server/queries/product";
 
 /** Admin override of data fields. Stage/status are never editable here. Every change is logged old → new. */
@@ -104,7 +105,7 @@ function OverrideForm({ product, onClose }: { product: ProductDetail; onClose: (
           </Select>
         </Field>
         {text("supplierUrl", "Supplier link")}
-        {text("imageUrl", "Image URL")}
+        <PictureField id="ov-image" value={v.imageUrl} onChange={(url) => setV((prev) => ({ ...prev, imageUrl: url }))} error={err("imageUrl")} />
         {text("chinaPriceBdt", "China price / unit (BDT)", { mono: true })}
         {text("weightKg", "Weight / unit (kg)", { mono: true })}
         <Field id="ov-method" label="Shipping by" hint="Shipping = weight × this method's rate per kg">

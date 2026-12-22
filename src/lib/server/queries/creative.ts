@@ -1,6 +1,6 @@
 import "server-only";
 import type { Role } from "@/generated/prisma/enums";
-import { IMAGE_LANE, VIDEO_LANE } from "@/lib/domain/labels";
+import { batchTitle, IMAGE_LANE, VIDEO_LANE } from "@/lib/domain/labels";
 import { productRef } from "@/lib/format";
 import { db } from "../db";
 import { taskScope } from "../services/brand-scope";
@@ -20,7 +20,8 @@ export async function getCreativeBoard(user: { id: string; role: Role; jobRole: 
     },
     orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
     include: {
-      product: { select: { id: true, number: true, name: true, imageUrl: true, priority: true, brand: { select: { name: true, color: true } } } },
+      product: { select: { id: true, number: true, name: true, imageUrl: true, priority: true, creativeBrief: true, brand: { select: { name: true, color: true } } } },
+      batch: { select: { number: true, name: true } },
       assignee: { select: { id: true, name: true, avatarColor: true, avatarAssetId: true } },
     },
   });
@@ -29,6 +30,8 @@ export async function getCreativeBoard(user: { id: string; role: Role; jobRole: 
     type: t.type,
     status: t.status,
     requestKind: t.requestKind,
+    batch: t.batch ? batchTitle(t.batch) : null,
+    briefPending: (t.status === "TODO" || t.status === "REVISION") && !t.product.creativeBrief?.trim(),
     dueAt: t.dueAt?.toISOString() ?? null,
     revisionNote: t.revisionNote,
     assignee: t.assignee,

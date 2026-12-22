@@ -10,8 +10,11 @@ describe("morning summary", () => {
   it("lists only what's waiting, most urgent first", () => {
     const d = buildDigest("Sk Moni", { ...none, todo: 3, overdue: 1, revision: 1, mentions: 2 })!;
     expect(d.title).toBe("Good morning, Sk");
-    expect(d.lines).toEqual(["⏰ 1 task overdue", "📝 3 tasks to do", "🔁 1 task sent back for changes", "💬 2 new mentions"]);
+    expect(d.lines).toEqual(["⏰ 1 task late", "📝 3 tasks to do", "🔁 1 task sent back for changes", "💬 2 new mentions"]);
     expect(d.total).toBe(6);
+  });
+  it("media buyers hear about briefs to write", () => {
+    expect(buildDigest("Shohagh", { ...none, briefs: 2 })!.lines).toEqual(["📄 2 creative briefs to write"]);
   });
   it("reviewers hear about reviews and approvals", () => {
     expect(buildDigest("Inamul", { ...none, review: 2, approvals: 1 })!.lines).toEqual([

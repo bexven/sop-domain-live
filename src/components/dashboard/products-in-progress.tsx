@@ -13,7 +13,7 @@ export const PIP_FILTERS = [
   { key: "all", label: "All" },
   { key: "review", label: "Waiting for review" },
   { key: "revision", label: "Needs changes" },
-  { key: "overdue", label: "Overdue" },
+  { key: "overdue", label: "Late" },
 ] as const;
 export type PipFilter = (typeof PIP_FILTERS)[number]["key"];
 

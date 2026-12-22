@@ -19,6 +19,12 @@ export function CreativeCard({ t }: { t: CreativeRow }) {
           <p className="truncate text-meta font-normal text-slate-500">
             {t.product.name} · <span className="num">{t.product.ref}</span>
           </p>
+          {t.batch || t.briefPending ? (
+            <p className="truncate text-meta font-normal text-slate-600">
+              {t.batch}
+              {t.briefPending ? <span className="text-amber-800">{t.batch ? " · " : ""}Brief pending</span> : null}
+            </p>
+          ) : null}
         </div>
       </div>
       {t.status === "REVISION" && t.revisionNote ? <p className="mt-1.5 line-clamp-2 text-meta font-normal text-rose-700">“{t.revisionNote}”</p> : null}

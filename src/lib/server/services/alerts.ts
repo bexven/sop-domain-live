@@ -1,11 +1,13 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import webpush from "web-push";
+import { briefReminderDue, briefWaitingSince } from "@/lib/domain/brief";
 import { dueBucket } from "@/lib/domain/due";
+import { GROUP_WINDOW_MS, groupKey, groupMessage, groupNotifications } from "@/lib/domain/notification-groups";
 import { buildDigest, dhakaDate, digestDue, type Digest, type DigestCounts } from "@/lib/domain/digest";
 import { normalizePermissions } from "@/lib/domain/permissions";
 import { db } from "../db";
-import { reviewWhere } from "../queries/queue";
+import { getBriefsToWrite, reviewWhere } from "../queries/queue";
 import { notify } from "./events";
 import { DUE_SOON_HOURS, reminderKind } from "@/lib/domain/reminders";
 import { TASK_TYPE_LABELS } from "@/lib/domain/labels";
@@ -114,9 +116,9 @@ export async function sendPush(userId: string, alert: Alert): Promise<number> {
   return sent;
 }
 
-/** Push + Telegram for one person. */
-export async function alertPerson(user: { id: string; telegramChatId: string | null }, alert: Alert) {
-  const [push, telegram] = await Promise.all([sendPush(user.id, alert), user.telegramChatId ? sendTelegram(user.telegramChatId, alert) : false]);
+/** Push + Telegram for one person. `telegramAlert`: a different wording for Telegram, where an earlier message isn't replaced. */
+export async function alertPerson(user: { id: string; telegramChatId: string | null }, alert: Alert, telegramAlert: Alert = alert) {
+  const [push, telegram] = await Promise.all([sendPush(user.id, alert), user.telegramChatId ? sendTelegram(user.telegramChatId, telegramAlert) : false]);
   return { push, telegram };
 }
 
@@ -125,7 +127,8 @@ export async function alertPerson(user: { id: string; telegramChatId: string | n
 /**
  * Sends new in-app notifications to phones / Telegram. Called after every
  * action (once its transaction committed). Each notification is claimed with a
- * guarded update, so it goes out once even if two flushes overlap.
+ * guarded update, so it goes out once even if two flushes overlap. Several about
+ * the same thing on one product go out as one ("3 tasks approved on …").
  */
 export async function flushAlerts() {
   const since = new Date(Date.now() - 30 * 60_000);
@@ -133,13 +136,29 @@ export async function flushAlerts() {
     where: { pushedAt: null, createdAt: { gte: since } },
     orderBy: { createdAt: "asc" },
     take: 50,
-    include: { user: { select: { id: true, active: true, alertsInstant: true, telegramChatId: true } } },
+    include: { user: { select: { id: true, active: true, alertsInstant: true, telegramChatId: true } }, product: { select: { name: true } } },
   });
+  const mine: typeof pending = [];
   for (const n of pending) {
     const claimed = await db.notification.updateMany({ where: { id: n.id, pushedAt: null }, data: { pushedAt: new Date() } });
-    if (claimed.count !== 1 || !n.user.active || !n.user.alertsInstant) continue;
-    const url = n.link ?? (n.productId ? `/products/${n.productId}${n.taskId ? `?task=${n.taskId}` : ""}` : "/dashboard");
-    await alertPerson(n.user, { title: "Product SOP", body: n.message, url, tag: n.id });
+    if (claimed.count === 1 && n.user.active && n.user.alertsInstant) mine.push(n);
+  }
+  const byNewest = mine.map((n) => ({ ...n, productName: n.product?.name ?? null })).reverse();
+  for (const group of groupNotifications(byNewest, (n) => n.userId).reverse()) {
+    const n = group[0]!;
+    const single = n.link ?? (n.productId ? `/products/${n.productId}${n.taskId ? `?task=${n.taskId}` : ""}` : "/dashboard");
+    const alertFor = (count: number): Alert =>
+      count > 1 ? { title: "Product SOP", body: groupMessage(n.type, count, n.productName!), url: `/products/${n.productId}`, tag: n.id } : { title: "Product SOP", body: n.message, url: single, tag: n.id };
+    const key = n.productName ? groupKey(n) : null;
+    if (!key) {
+      await alertPerson(n.user, alertFor(1));
+      continue;
+    }
+    // On the phone a newer alert replaces the unread one about the same thing, so it counts everything still unread.
+    const unread = await db.notification.count({
+      where: { userId: n.userId, type: n.type, productId: n.productId, readAt: null, createdAt: { gte: new Date(n.createdAt.getTime() - GROUP_WINDOW_MS) } },
+    });
+    await alertPerson(n.user, { ...alertFor(Math.max(unread, group.length)), tag: key }, alertFor(group.length));
   }
 }
 
@@ -159,12 +178,13 @@ export async function digestFor(
     brandAccess: user.brandAccess,
   };
   const running = { stage: { notIn: ["COMPLETED", "KILLED"] as ("COMPLETED" | "KILLED")[] } };
-  const [mine, review, mentions] = await Promise.all([
+  const [mine, review, briefs, mentions] = await Promise.all([
     db.task.findMany({ where: { assigneeId: user.id, status: { in: ["TODO", "REVISION"] }, product: running }, select: { type: true, status: true, dueAt: true } }),
     (async () => {
       const where = reviewWhere(subject);
       return where ? db.task.count({ where }) : 0;
     })(),
+    getBriefsToWrite(subject).then((b) => b.length),
     db.notification.count({ where: { userId: user.id, type: "MENTIONED", readAt: null, createdAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } } }),
   ]);
   const approvals = mine.filter((t) => t.type === "PRODUCT_APPROVAL").length;
@@ -176,6 +196,7 @@ export async function digestFor(
     dueToday: mine.filter((t) => dueBucket(t.dueAt, now) === "today").length,
     review,
     approvals,
+    briefs,
     mentions,
   };
   return buildDigest(user.name, counts);
@@ -256,7 +277,7 @@ export async function runDueReminders(now = new Date()) {
         type: "DUE_REMINDER",
         productId: t.productId,
         taskId: t.id,
-        message: `${kind === "soon" ? "⏰ Due soon" : "⚠️ Overdue"}: ${TASK_TYPE_LABELS[t.type]} · ${t.product.name}`,
+        message: `${kind === "soon" ? "⏰ Due soon" : "⚠️ Due now"}: ${TASK_TYPE_LABELS[t.type]} · ${t.product.name}`,
       },
     ]);
     sent++;
@@ -278,8 +299,22 @@ export async function runDueReminders(now = new Date()) {
         type: "DUE_REMINDER",
         productId: t.productId,
         link: `/tasks?task=${t.id}`,
-        message: `${kind === "soon" ? "⏰ Due soon" : "⚠️ Overdue"}: T-${t.number} ${t.title}`,
+        message: `${kind === "soon" ? "⏰ Due soon" : "⚠️ Due now"}: T-${t.number} ${t.title}`,
       },
+    ]);
+    sent++;
+  }
+  // Makers waiting a day for the creative brief: one reminder to the product's media buyer.
+  const noBrief = await db.product.findMany({
+    where: { stage: { notIn: ["COMPLETED", "KILLED"] }, mediaBuyerId: { not: null }, OR: [{ creativeBrief: null }, { creativeBrief: "" }] },
+    select: { id: true, name: true, stage: true, creativeBrief: true, mediaBuyerId: true, briefReminderAt: true, tasks: { select: { type: true, status: true, createdAt: true } } },
+  });
+  for (const p of noBrief) {
+    if (!briefReminderDue(briefWaitingSince(p), p.briefReminderAt, now)) continue;
+    const claimed = await db.product.updateMany({ where: { id: p.id, briefReminderAt: p.briefReminderAt }, data: { briefReminderAt: now } });
+    if (claimed.count !== 1) continue;
+    await notify(db as never, "system", [
+      { userId: p.mediaBuyerId, type: "DUE_REMINDER", productId: p.id, link: `/products/${p.id}?phase=review&brief=1`, message: `📝 Write the brief for ${p.name}: the designers and editor are waiting for it` },
     ]);
     sent++;
   }

@@ -365,6 +365,21 @@ src/generated/     Prisma client (generated, git-ignored)
 - `RETIRED_TASK_TYPES` (Landscape, Store listing) are hidden from Settings. Migration `20261222090000_remove_followup_permissions`
   removed the leftover `followup.*` permission keys.
 
+## Audit phase 2 — smoother daily work (Dec 2026)
+- **Days off** (`Settings.weeklyOffDays`, default Friday; `Settings.holidays`; Settings → Days off): `dueAtFrom(start, hours, off)` skips them for
+  automatic due dates (whole days, no office hours). Server code loads them with `daysOff(tx)`. Hand-picked batch dates are not moved.
+- **Late = the due day has passed** (`dueBucket` / `daysLate`, Dhaka days); something due earlier today is still "due today" ("Was due 3 pm").
+  Home splits late work into **3 days or more** and **1–2 days late**. The word in the UI is "late", not "overdue".
+- **Briefs to write** (`domain/brief.ts`, `getBriefsToWrite`): products with open creative tasks and no brief, on the media buyer's Home (Admins also see ones
+  without a media buyer), in the morning summary, and one reminder after 24 h (`Product.briefReminderAt`). `?brief=1` opens the brief for writing. Makers see "Brief pending".
+- **Task window** shows `TaskContext`: picture, supplier / website, brief, the approved original (follow-ups) and resources. Above the ready form for makers, below the review for reviewers.
+- **Rows and cards** show the batch (`batchTitle()`) and request type; review rows on Home open the submitted links (`SubmittedLinks`) before Approve.
+- **Add Product → To research** only asks brand, name and supplier link, then opens the one research form, which **saves by itself** (1.2 s after the last change;
+  saves within 30 min by the same person merge into one history line). Edits after research stay manual. `useUnsavedWarning()` asks before leaving.
+- **Duplicate warning** (`domain/duplicates.ts`, `similarProductsAction`): same supplier page or similar name, only products the person can see. Never blocks.
+- **Product pictures**: `PictureField` (upload, paste, drop or link). `Product.imageUrl` = a link or `/api/assets/<id>`; pictures of restricted brands are only served to people with access.
+- **Alerts are grouped per product and kind** (`domain/notification-groups.ts`) in the bell and on phones. Mentions, comments and alerts with their own link stay single.
+
 ## Navigation feel (Nov 2026)
 - **Loading bar** (`components/shell/nav-progress.tsx`, in the app layout): starts on any same-site link click (document
   listener) or a push/replace from `useNavRouter()` (use it instead of `useRouter()` when navigating in code); finishes once

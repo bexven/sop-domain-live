@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRightIcon, ExternalLinkIcon, PlusIcon, SaveIcon, XIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +19,10 @@ import { researchBlockers } from "@/lib/domain/workflow";
 import { submitResearchAction, updateResearchAction } from "@/lib/server/actions/product";
 import { MarginCard } from "./margin-card";
 import { ShippingMethodPicker } from "@/components/common/shipping-method-picker";
+import { useUnsavedWarning } from "@/components/common/use-unsaved-warning";
+import { cn } from "@/lib/utils";
+import { PictureField } from "./picture-field";
+import { SimilarProducts } from "./similar-products";
 
 export type ResearchValues = {
   brandId: string;
@@ -35,6 +39,8 @@ export type ResearchValues = {
   priority: Priority;
   targetLaunchDate: string;
 };
+
+const clock = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date());
 
 type Errors = Record<string, string[] | undefined>;
 
@@ -68,11 +74,15 @@ export function ResearchForm({
   const [v, setV] = useState<ResearchValues>(initial);
   const [errors, setErrors] = useState<Errors>({});
   const [pending, startTransition] = useTransition();
-  const [dirty, setDirty] = useState(false);
+  // What the server has. A different object in `v` means there is something to save.
+  const [saved, setSaved] = useState<ResearchValues>(v);
+  // The version the server refused: not sent again until something changes.
+  const [refused, setRefused] = useState<ResearchValues | null>(null);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const dirty = v !== saved;
 
   const set = <K extends keyof ResearchValues>(key: K, value: ResearchValues[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
-    setDirty(true);
   };
   const money = (key: "chinaPriceBdt" | "weightKg" | "sellingPriceBdt") => (e: React.ChangeEvent<HTMLInputElement>) =>
     set(key, e.target.value.replace(/[^\d.]/g, ""));
@@ -109,23 +119,34 @@ export function ResearchForm({
       sellingPriceBdt: v.sellingPriceBdt,
   });
 
-  const payload = () => ({ productId, ...v, referenceLinks: v.referenceLinks.map((l) => l.trim()).filter(Boolean) });
-
-  async function save(): Promise<boolean> {
-    const r = await updateResearchAction(payload());
-    if (!r.ok) {
-      setErrors(r.fieldErrors ?? {});
-      toast.error(r.error);
+  async function save(values: ResearchValues, quiet = false): Promise<boolean> {
+    const r = await updateResearchAction({ productId, ...values, referenceLinks: values.referenceLinks.map((l) => l.trim()).filter(Boolean) }).catch(() => null);
+    if (!r?.ok) {
+      setErrors(r?.fieldErrors ?? {});
+      setRefused(values);
+      if (!quiet) toast.error(r?.error ?? "Couldn't save. Check your connection and try again.");
       return false;
     }
     setErrors({});
-    setDirty(false);
+    setRefused(null);
+    setSaved(values);
+    setSavedAt(clock());
     return true;
   }
 
+  // Research saves by itself shortly after the last change (edits after research are logged old → new, so those stay manual).
+  const autosave = editable && mode === "research" && dirty && v !== refused && !pending;
+  useEffect(() => {
+    if (!autosave) return;
+    const t = setTimeout(() => void save(v, true), 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `save` only uses its arguments and setters
+  }, [autosave, v]);
+  useUnsavedWarning(editable && dirty);
+
   function onSave() {
     startTransition(async () => {
-      if (await save()) {
+      if (await save(v)) {
         toast.success(mode === "admin" ? "Changes saved · logged on the timeline" : "Research saved");
         router.refresh();
         onDone?.();
@@ -135,7 +156,7 @@ export function ResearchForm({
 
   function onSubmit() {
     startTransition(async () => {
-      if (!(await save())) return;
+      if (dirty && !(await save(v))) return;
       const r = await submitResearchAction({ productId });
       if (!r.ok) {
         toast.error(r.error);
@@ -180,17 +201,9 @@ export function ResearchForm({
                 ) : null}
               </div>
             </Field>
-            <Field id="r-image" label="Image / reference URL" hint="Used as the thumbnail" error={err("imageUrl")}>
-              <Input
-                {...fieldA11y("r-image", err("imageUrl"), true)}
-                value={v.imageUrl}
-                onChange={(e) => set("imageUrl", e.target.value)}
-                placeholder="https://…"
-                inputMode="url"
-                disabled={disabled}
-              />
-            </Field>
+            <PictureField id="r-image" value={v.imageUrl} onChange={(url) => set("imageUrl", url)} error={err("imageUrl")} disabled={disabled} />
           </div>
+          {mode === "research" && editable ? <SimilarProducts name={v.name} supplierUrl={v.supplierUrl} excludeId={productId} /> : null}
           <ShippingMethodPicker
             value={v.shippingMethod}
             onChange={(m) => set("shippingMethod", m)}
@@ -337,6 +350,9 @@ export function ResearchForm({
             ) : (
               <p className="text-meta font-normal text-emerald-800">Ready to submit. It goes to Product review for approval.</p>
             )}
+            <p role="status" className={cn("text-meta font-normal", refused === v ? "text-rose-700" : "text-slate-500")}>
+              {refused === v ? "Not saved: check the marked fields, or try Save draft." : dirty ? "Saving…" : savedAt ? <>Saved at <span className="num">{savedAt}</span></> : "Saves by itself as you type."}
+            </p>
             <div className="flex gap-2">
               <Button variant="outline" onClick={onSave} disabled={pending || !dirty} className="flex-1">
                 <SaveIcon /> Save draft

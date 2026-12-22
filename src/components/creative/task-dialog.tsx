@@ -32,6 +32,7 @@ import { MoreTimeButton } from "@/components/task/more-time";
 import { ReassignMenu } from "@/components/task/reassign-menu";
 import { Discussion } from "@/components/product/discussion";
 import { LinkCard } from "@/components/common/link-card";
+import { TaskContext } from "./task-context";
 import type { Viewer } from "@/components/product/product-view";
 import { brandThemeStyle } from "@/lib/brand-color";
 import { FOLLOW_UP_KINDS, FOLLOW_UP_LABELS, laneOf, SUBMIT_PROMPT, TASK_TYPE_LABELS, videosRequired } from "@/lib/domain/labels";
@@ -123,6 +124,7 @@ function TaskBody({
   const locked = task.status === "LOCKED";
   const latest = task.submissions[0];
   const lane = laneOf(task.type);
+  const reviewing = task.status === "SUBMITTED" || task.status === "APPROVED";
   const missingChecklist = task.checklist.filter((c) => c.required && !c.checked).length;
 
   function act(fn: () => Promise<Result>, close = false) {
@@ -194,6 +196,9 @@ function TaskBody({
             </Notice>
           ) : null}
 
+          {/* Makers read first, then work; reviewers see the work first. */}
+          {!reviewing ? <TaskContext product={product} task={task} /> : null}
+
           {latest?.links.length ? (
             <section aria-label="Submitted links" className="grid gap-2">
               <h3 className="text-meta text-slate-700">
@@ -259,6 +264,8 @@ function TaskBody({
           {task.checklist.length && !locked ? (
             <ChecklistPanel items={task.checklist} editable={workable} />
           ) : null}
+
+          {reviewing ? <TaskContext product={product} task={task} /> : null}
 
           {workable ? <MoreTimeButton taskId={task.id} dueAt={task.dueAt} /> : null}
           {viewer.role === "ADMIN" && !locked && task.status !== "APPROVED" ? <DueOverride taskId={task.id} dueAt={task.dueAt} /> : null}

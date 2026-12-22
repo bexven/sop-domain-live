@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { BriefCard } from "@/components/product/brief-card";
 import { ResourcesCard } from "./resources-card";
 import type { Viewer } from "@/components/product/product-view";
-import { boardGroupOf, FOLLOW_UP_LABELS, laneOf, TASK_TYPE_LABELS, TASK_TYPE_SHORT } from "@/lib/domain/labels";
+import { batchTitle, boardGroupOf, FOLLOW_UP_LABELS, laneOf, TASK_TYPE_LABELS, TASK_TYPE_SHORT } from "@/lib/domain/labels";
 import { can } from "@/lib/domain/permissions";
 import { isTerminalStage } from "@/lib/domain/workflow";
 import { formatDate } from "@/lib/format";
@@ -52,9 +52,6 @@ function ordered(tasks: TaskDTO[]): TaskDTO[] {
   roots.forEach(visit);
   return out;
 }
-
-type Batch = ProductDetail["batches"][number];
-const batchTitle = (b: Batch) => b.name || (b.number === 1 ? "First creatives" : `Batch #${b.number}`);
 
 /**
  * Image or video creative for one product: brief on top, then one board per

@@ -288,6 +288,8 @@ model Product {
   /// Markdown.
   creativeBrief          String?
   creativeBriefUpdatedAt DateTime?
+  /// Last "write the brief" reminder to the media buyer (creative work waiting a day without a brief).
+  briefReminderAt        DateTime?
   killReason             KillReason?
   killNote               String?
   killedAt               DateTime?
@@ -690,6 +692,10 @@ model Settings {
   appUrl                  String?
   /// Dhaka date (YYYY-MM-DD) of the last morning summary, so it goes out once a day.
   lastDigestOn            String?
+  /// Weekly days off (0 = Sunday … 5 = Friday, 6 = Saturday). Automatic due dates skip them.
+  weeklyOffDays           Int[]    @default([5])
+  /// Holidays as Dhaka dates (YYYY-MM-DD). Automatic due dates skip them too.
+  holidays                String[] @default([])
   updatedById             String?
   updatedAt               DateTime @updatedAt
 }

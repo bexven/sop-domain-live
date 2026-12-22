@@ -30,7 +30,7 @@ export const GUIDE: Record<Role, { title: string; steps: GuideStep[] }> = {
     title: "Running your products",
     steps: [
       { text: "Creative waiting for you is under “Waiting for my review” — Approve or ask for Changes right in the row." },
-      { text: "Write the brief on each product's Image creative tab so the makers know the angle." },
+      { text: "Home lists the briefs to write. Write each one as soon as the product is approved, so the makers know the angle." },
       { text: "Launch and update campaigns on the Meta ads tab; move winners to Ordering." },
       { text: "Products shows your own products first (“My products”).", href: "/products", link: "Open Products" },
       SEARCH,

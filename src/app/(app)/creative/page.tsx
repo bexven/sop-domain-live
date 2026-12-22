@@ -165,6 +165,12 @@ export default async function CreativePage({ searchParams }: PageProps<"/creativ
                                   {TASK_TYPE_LABELS[t.type]}
                                   {t.requestKind ? <span className="font-normal text-indigo-700"> · {FOLLOW_UP_LABELS[t.requestKind]}</span> : null}
                                 </span>
+                                {t.batch || t.briefPending ? (
+                                  <span className="block truncate text-meta font-normal text-slate-600">
+                                    {t.batch}
+                                    {t.briefPending ? <span className="text-amber-800">{t.batch ? " · " : ""}Brief pending</span> : null}
+                                  </span>
+                                ) : null}
                                 {t.status === "REVISION" && t.revisionNote ? <span className="block truncate text-meta font-normal text-rose-700">“{t.revisionNote}”</span> : null}
                                 <span className="block truncate text-meta font-normal text-slate-500 md:hidden">{t.product.name}</span>
                               </span>

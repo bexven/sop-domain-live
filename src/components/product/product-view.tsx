@@ -89,6 +89,7 @@ export function ProductView({
   focusTaskId,
   initialPhase,
   openReady,
+  openBrief,
 }: {
   product: ProductDetail;
   viewer: Viewer;
@@ -96,6 +97,8 @@ export function ProductView({
   initialPhase?: string;
   /** Open the "ready" form on the focused task. */
   openReady?: boolean;
+  /** Open the brief for writing (from "Write brief" on Home or its reminder). */
+  openBrief?: boolean;
 }) {
   const available = phasesFor(product);
   const focus = product.tasks.find((t) => t.id === focusTaskId);
@@ -144,7 +147,7 @@ export function ProductView({
   });
 
   const content: Record<Phase, () => React.ReactNode> = {
-    review: () => <ReviewPhase product={product} viewer={viewer} editRequest={editRequest} />,
+    review: () => <ReviewPhase product={product} viewer={viewer} editRequest={editRequest} openBrief={openBrief} />,
     images: () => <CreativePhase product={product} viewer={viewer} lane="images" focusTaskId={focusTaskId} openReady={openReady} />,
     videos: () => <CreativePhase product={product} viewer={viewer} lane="videos" focusTaskId={focusTaskId} openReady={openReady} />,
     ads: () => <MetaAdsTab product={product} viewer={viewer} onOpenPhase={(p) => choose(p)} />,
@@ -178,7 +181,7 @@ export function ProductView({
         }
       />
       {simple ? (
-        <ReviewPhase product={product} viewer={viewer} editRequest={editRequest} />
+        <ReviewPhase product={product} viewer={viewer} editRequest={editRequest} openBrief={openBrief} />
       ) : (
         <Tabs value={phase} onValueChange={choose} id="product-phases" className="scroll-mt-24">
           <TabsList aria-label="Product phases" className="no-scrollbar relative flex h-auto w-full max-w-full justify-start gap-5 overflow-x-auto rounded-none border-b border-[var(--line)] bg-transparent p-0">
@@ -232,7 +235,7 @@ function PhaseCount({ product, phase }: { product: ProductDetail; phase: Phase }
   return open ? <span className="num text-meta font-normal text-slate-500">{open}</span> : null;
 }
 
-function ReviewPhase({ product, viewer, editRequest = 0 }: { product: ProductDetail; viewer: Viewer; editRequest?: number }) {
+function ReviewPhase({ product, viewer, editRequest = 0, openBrief = false }: { product: ProductDetail; viewer: Viewer; editRequest?: number; openBrief?: boolean }) {
   const research = product.tasks.find((t) => t.type === "RESEARCH");
   const inResearch = product.stage === "RESEARCH";
   const canEditResearch = inResearch && !!research && canWorkOnResearch(viewer, { assigneeId: research.assignee?.id ?? null });
@@ -265,6 +268,7 @@ function ReviewPhase({ product, viewer, editRequest = 0 }: { product: ProductDet
           brief={product.creativeBrief}
           updatedAt={product.creativeBriefUpdatedAt}
           canEdit={product.editable && can(viewer, "brief.edit") && !isTerminalStage(product.stage)}
+          startEditing={openBrief && !product.creativeBrief}
         />
       ) : null}
       <section id="product-research" aria-label="Research" className="grid scroll-mt-4 gap-3">

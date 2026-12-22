@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BellIcon, CheckCheckIcon, SmartphoneIcon } from "lucide-react";
 import { UserAvatar } from "@/components/common/user-avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { groupMessage, groupNotifications } from "@/lib/domain/notification-groups";
 import { formatRelative } from "@/lib/format";
 import { fetchNotificationsAction, markNotificationsReadAction, type NotificationDTO } from "@/lib/server/actions/notifications";
 import { cn } from "@/lib/utils";
@@ -43,13 +44,16 @@ export function NotificationBell() {
     };
   }, [load]);
 
-  function openItem(n: NotificationDTO) {
+  /** Opens one alert, or the product of a group (all of its alerts are then read). */
+  function openGroup(group: NotificationDTO[]) {
+    const n = group[0]!;
+    const unreadIds = group.filter((x) => !x.read).map((x) => x.id);
     setOpen(false);
-    if (!n.read) {
-      setItems((list) => list.map((x) => (x.id === n.id ? { ...x, read: true } : x)));
-      setUnread((u) => Math.max(0, u - 1));
+    if (unreadIds.length) {
+      setItems((list) => list.map((x) => (unreadIds.includes(x.id) ? { ...x, read: true } : x)));
+      setUnread((u) => Math.max(0, u - unreadIds.length));
       startTransition(async () => {
-        await markNotificationsReadAction({ ids: [n.id] });
+        await markNotificationsReadAction({ ids: unreadIds });
       });
     }
     if (n.link) router.push(n.link);
@@ -94,24 +98,38 @@ export function NotificationBell() {
           </div>
         ) : (
           <ul className="max-h-[min(28rem,70vh)] divide-y divide-slate-900/[0.05] overflow-y-auto">
-            {items.map((n) => (
-              <li key={n.id}>
-                <button
-                  type="button"
-                  onClick={() => openItem(n)}
-                  className={cn("flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-hover", !n.read && "bg-indigo-50/50")}
-                >
-                  {n.actor ? <UserAvatar name={n.actor.name} color={n.actor.avatarColor} imageId={n.actor.avatarAssetId} size="sm" /> : <span className="size-7 shrink-0 rounded-full bg-slate-200" />}
-                  <span className="min-w-0 flex-1">
-                    <span className={cn("block text-body [overflow-wrap:anywhere]", n.read ? "text-slate-600" : "font-medium text-slate-900")}>{n.message}</span>
-                    <span className="num text-meta font-normal text-slate-500" suppressHydrationWarning>
-                      {formatRelative(new Date(n.createdAt))}
+            {groupNotifications(items, (n) => String(n.read)).map((group) => {
+              const n = group[0]!;
+              const many = group.length > 1;
+              return (
+                <li key={n.id} className={n.read ? undefined : "bg-indigo-50/50"}>
+                  <button type="button" onClick={() => openGroup(group)} className="flex w-full gap-3 px-4 py-3 text-left transition-colors hover:bg-hover">
+                    {n.actor ? <UserAvatar name={n.actor.name} color={n.actor.avatarColor} imageId={n.actor.avatarAssetId} size="sm" /> : <span className="size-7 shrink-0 rounded-full bg-slate-200" />}
+                    <span className="min-w-0 flex-1">
+                      <span className={cn("block text-body [overflow-wrap:anywhere]", n.read ? "text-slate-600" : "font-medium text-slate-900")}>
+                        {many ? groupMessage(n.type, group.length, n.productName!) : n.message}
+                      </span>
+                      <span className="num text-meta font-normal text-slate-500" suppressHydrationWarning>
+                        {formatRelative(new Date(n.createdAt))}
+                      </span>
                     </span>
-                  </span>
-                  {!n.read ? <span className="mt-1.5 size-2 shrink-0 rounded-full bg-indigo-500" aria-label="Unread" /> : null}
-                </button>
-              </li>
-            ))}
+                    {!n.read ? <span className="mt-1.5 size-2 shrink-0 rounded-full bg-indigo-500" aria-label="Unread" /> : null}
+                  </button>
+                  {many ? (
+                    <details className="px-4 pb-2.5 pl-14 text-meta">
+                      <summary className="w-fit cursor-pointer text-indigo-700">Show all {group.length}</summary>
+                      <ul className="mt-1.5 grid gap-1 font-normal text-slate-600">
+                        {group.map((x) => (
+                          <li key={x.id} className="[overflow-wrap:anywhere]">
+                            {x.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         )}
         <Link

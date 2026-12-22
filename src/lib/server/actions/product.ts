@@ -22,6 +22,7 @@ import {
   resourceLinkSchema,
   rejectSchema,
   reviewDecisionSchema,
+  similarProductsSchema,
   toggleChecklistSchema,
   updateResearchSchema,
 } from "@/lib/validation/product";
@@ -29,10 +30,16 @@ import { ActionError, defineAction } from "../action";
 import { db } from "../db";
 import { applyPlan } from "../services/apply-plan";
 import { autoAssign } from "../services/assign";
+import { daysOff } from "../services/days-off";
 import { logEvents, notify } from "../services/events";
 import { createRunningProduct } from "../services/running-product";
 import { adminShippingData, currentRates, researchData, settingsRateFor, shippingData } from "../services/product-helpers";
 import { loadSnapshot } from "../services/snapshot";
+import { duplicateReason } from "@/lib/domain/duplicates";
+import { canSeeProduct } from "@/lib/domain/permissions";
+import { STAGE_LABELS } from "@/lib/domain/labels";
+import { productRef } from "@/lib/format";
+import { productScope } from "../services/brand-scope";
 import { canEditProductDetails, canWorkOnResearch, keepsOwnResearch } from "@/lib/domain/product-access";
 
 function revalidateProduct() {
@@ -93,7 +100,7 @@ export const createProductAction = defineAction({
           assigneeId,
           assignedAt: assigneeId ? now : null,
           unlockedAt: now,
-          dueAt: dueAtFrom(now, sla?.slaHours),
+          dueAt: dueAtFrom(now, sla?.slaHours, await daysOff(tx)),
           checklist: { create: snapshotChecklist(templates) },
         },
       });
@@ -171,14 +178,15 @@ export const updateResearchAction = defineAction({
       }
       await tx.product.update({ where: { id: productId }, data: { ...data, ...current!.rates } });
       if (changed.length) {
-        await logEvents(tx, [
-          {
-            type: "PRODUCT_UPDATED",
-            actorId: user.id,
-            productId,
-            data: { fields: changed.map((k) => FIELD_LABELS[k] ?? k) },
-          },
-        ]);
+        const fields = changed.map((k) => FIELD_LABELS[k] ?? k);
+        // The form saves by itself while typing: one sitting is one line in the history, not one per save.
+        const last = await tx.activityEvent.findFirst({ where: { productId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+        if (last?.type === "PRODUCT_UPDATED" && last.actorId === user.id && Date.now() - last.createdAt.getTime() < 30 * 60_000) {
+          const before = (last.data as { fields?: string[] } | null)?.fields ?? [];
+          await tx.activityEvent.update({ where: { id: last.id }, data: { data: { fields: [...new Set([...before, ...fields])] } } });
+        } else {
+          await logEvents(tx, [{ type: "PRODUCT_UPDATED", actorId: user.id, productId, data: { fields } }]);
+        }
       }
     });
     revalidateProduct();
@@ -271,7 +279,7 @@ export const approveProductAction = defineAction({
       await logEvents(tx, [{ type: "PRODUCT_APPROVED", actorId: user.id, productId, data: { note } }]);
       await notify(tx, user.id, [
         { userId: product.createdById, type: "TASK_APPROVED", productId, message: `${user.name} approved ${product.name} for testing${note ? `: ${note}` : ""}` },
-        { userId: mediaBuyerId, type: "TASK_ASSIGNED", productId, message: `${product.name} was approved for testing — you're the media buyer. Write the creative brief.` },
+        { userId: mediaBuyerId, type: "TASK_ASSIGNED", productId, message: `${product.name} was approved for testing — you're the media buyer. Write the creative brief.`, link: `/products/${productId}?phase=review&brief=1` },
       ]);
       return applied;
     });
@@ -306,6 +314,29 @@ export const rejectProductAction = defineAction({
     });
     revalidateProduct();
     return { ok: true, message: "Marked as not approved" };
+  },
+});
+
+export type SimilarProduct = { id: string; ref: string; name: string; stage: string; reason: "link" | "name" };
+
+/** Products that look like the one being added: same supplier page or a very similar name (only ones this person can see). */
+export const similarProductsAction = defineAction({
+  schema: similarProductsSchema,
+  run: async ({ name, supplierUrl, excludeId }, { user }) => {
+    if (!canAddProduct(user) && !excludeId) throw new ActionError("You don't have permission to add products.");
+    const products = await db.product.findMany({
+      where: { AND: [productScope(user)], ...(excludeId ? { id: { not: excludeId } } : {}) },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, number: true, name: true, stage: true, stageBeforeKill: true, supplierUrl: true },
+    });
+    const data: SimilarProduct[] = products
+      .filter((p) => canSeeProduct(user, p.stage, p.stageBeforeKill))
+      .map((p) => ({ p, reason: duplicateReason({ name, supplierUrl }, p) }))
+      .filter((x) => x.reason !== null)
+      .sort((a, b) => Number(b.reason === "link") - Number(a.reason === "link"))
+      .slice(0, 3)
+      .map(({ p, reason }) => ({ id: p.id, ref: productRef(p.number), name: p.name, stage: STAGE_LABELS[p.stage], reason: reason! }));
+    return { ok: true, data };
   },
 });
 

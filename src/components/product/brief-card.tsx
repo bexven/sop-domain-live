@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { EyeIcon, FileTextIcon, PencilIcon } from "lucide-react";
 import { toast } from "sonner";
+import { useUnsavedWarning } from "@/components/common/use-unsaved-warning";
 import { Markdown } from "@/components/common/markdown";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,17 +17,21 @@ export function BriefCard({
   brief,
   updatedAt,
   canEdit,
+  startEditing = false,
 }: {
   productId: string;
   brief: string | null;
   updatedAt: string | null;
   canEdit: boolean;
+  /** Opened from "Write brief": straight to the text box. */
+  startEditing?: boolean;
 }) {
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing && canEdit);
   const [preview, setPreview] = useState(false);
   const [text, setText] = useState(brief ?? "");
   const [pending, startTransition] = useTransition();
+  useUnsavedWarning(editing && text !== (brief ?? ""));
 
   return (
     <section className="surface rounded-panel" aria-labelledby="brief-heading">

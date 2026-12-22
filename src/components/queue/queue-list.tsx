@@ -2,14 +2,16 @@ import Link from "next/link";
 import { BrandPill, DuePill, PriorityPill, TaskStatusPill } from "@/components/common/pills";
 import { cn } from "@/lib/utils";
 import { AssignQuickAction, MyTaskQuickAction, ReviewQuickActions } from "./quick-actions";
+import { SubmittedLinks } from "./submitted-links";
 import { ListColumns, ListGroup, type GroupTone } from "@/components/common/list-view";
 import { Thumbnail } from "@/components/common/thumbnail";
 import { UserAvatar } from "@/components/common/user-avatar";
-import { TASK_TYPE_LABELS } from "@/lib/domain/labels";
+import { FOLLOW_UP_LABELS, TASK_TYPE_LABELS } from "@/lib/domain/labels";
 import type { QueueItem } from "@/lib/server/queries/queue";
 
 const GROUPS = {
-  overdue: { title: "Overdue", tone: "rose" },
+  overdue: { title: "Late — 3 days or more", tone: "rose" },
+  late: { title: "1–2 days late", tone: "rose" },
   review: { title: "Waiting for my review", tone: "violet" },
   revision: { title: "Needs changes", tone: "orange" },
   today: { title: "Due today", tone: "amber" },
@@ -90,9 +92,17 @@ export function QueueGroup({
                 >
                   {group === "review" ? "Review: " : ""}
                   {label}
+                  {t.requestKind ? <span className="font-normal text-indigo-700"> · {FOLLOW_UP_LABELS[t.requestKind]}</span> : null}
                 </Link>
+                {t.batch || t.briefPending ? (
+                  <span className="block truncate text-meta font-normal text-slate-600">
+                    {t.batch}
+                    {t.briefPending ? <span className="text-amber-800">{t.batch ? " · " : ""}Brief pending</span> : null}
+                  </span>
+                ) : null}
                 {t.revisionNote && t.status === "REVISION" ? <span className="block truncate text-meta font-normal text-rose-700">“{t.revisionNote}”</span> : null}
                 <span className="block truncate text-meta font-normal text-slate-500 md:hidden">{t.product.name}</span>
+                {group === "review" ? <SubmittedLinks links={t.links} label={`${label}, ${t.product.name}`} /> : null}
               </span>
             </span>
             <span className="hidden min-w-0 items-center gap-2 md:flex">

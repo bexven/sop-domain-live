@@ -1,6 +1,7 @@
 import "server-only";
 import type { KillReason, ProductStage, TaskStatus } from "@/generated/prisma/enums";
 import { OPEN_STATUSES } from "@/lib/domain/assignment";
+import { startOfDhakaDay } from "@/lib/domain/due";
 import { STAGES } from "@/lib/domain/labels";
 import { averageStageDurations } from "@/lib/domain/stage-time";
 import { productRef } from "@/lib/format";
@@ -14,7 +15,7 @@ export async function getOverview(viewer: BrandViewer) {
   const [stageGroups, overdue, people, openTasks, transitions, killed] = await Promise.all([
     db.product.groupBy({ by: ["stage"], where: scope, _count: { _all: true } }),
     db.task.findMany({
-      where: { status: { in: ["TODO", "REVISION"] }, dueAt: { lt: now }, product: scope },
+      where: { status: { in: ["TODO", "REVISION"] }, dueAt: { lt: startOfDhakaDay(now) }, product: scope },
       orderBy: { dueAt: "asc" },
       take: 12,
       include: {

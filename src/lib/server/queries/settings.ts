@@ -22,3 +22,8 @@ export async function getSlaSettings() {
   const byType = new Map(rows.map((r) => [r.taskType, r.slaHours]));
   return TASK_TYPES.filter((t) => !RETIRED_TASK_TYPES.includes(t)).map((taskType) => ({ taskType, slaHours: byType.get(taskType) ?? null }));
 }
+
+export async function getDaysOff() {
+  const s = await db.settings.findUnique({ where: { id: 1 }, select: { weeklyOffDays: true, holidays: true } });
+  return { weekly: s?.weeklyOffDays ?? [], holidays: s?.holidays ?? [] };
+}

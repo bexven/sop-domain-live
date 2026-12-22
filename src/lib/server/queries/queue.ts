@@ -4,6 +4,8 @@ import type { Role } from "@/generated/prisma/enums";
 import { can } from "@/lib/domain/permissions";
 import { groupQueue } from "@/lib/domain/queue";
 import { dueBucket } from "@/lib/domain/due";
+import { batchTitle, laneOf } from "@/lib/domain/labels";
+import { briefWaitingSince } from "@/lib/domain/brief";
 import { productRef } from "@/lib/format";
 import { db } from "../db";
 import { productScope } from "../services/brand-scope";
@@ -12,8 +14,10 @@ import type { BrandViewer } from "@/lib/domain/permissions";
 const REVIEWED = ["WEBSITE_IMAGE", "AD_IMAGE_LANDSCAPE", "AD_IMAGE_SQUARE", "AD_IMAGE_VERTICAL", "STORE_LISTING", "VIDEO_MAIN", "VIDEO_SQUARE"] as const;
 
 const include = {
-  product: { select: { id: true, number: true, name: true, imageUrl: true, stage: true, priority: true, mediaBuyerId: true, brand: { select: { id: true, name: true, color: true, restricted: true } } } },
+  product: { select: { id: true, number: true, name: true, imageUrl: true, stage: true, priority: true, mediaBuyerId: true, creativeBrief: true, brand: { select: { id: true, name: true, color: true, restricted: true } } } },
   assignee: { select: { id: true, name: true, avatarColor: true, avatarAssetId: true } },
+  batch: { select: { number: true, name: true } },
+  submissions: { orderBy: { version: "desc" }, take: 1, select: { items: { where: { kind: "LINK" }, orderBy: { order: "asc" }, select: { url: true } } } },
 } as const;
 
 type Row = Awaited<ReturnType<typeof loadRows>>[number];
@@ -33,6 +37,11 @@ function toItem(t: Row) {
     submittedAt: t.submittedAt?.toISOString() ?? null,
     approvedAt: t.approvedAt?.toISOString() ?? null,
     assignee: t.assignee,
+    requestKind: t.requestKind,
+    batch: t.batch ? batchTitle(t.batch) : null,
+    /** The links sent for review (opened from the row before approving). */
+    links: t.status === "SUBMITTED" ? (t.submissions[0]?.items ?? []).map((i) => i.url).filter((u): u is string => Boolean(u)) : [],
+    briefPending: laneOf(t.type) !== null && (t.status === "TODO" || t.status === "REVISION") && !t.product.creativeBrief?.trim(),
     product: { id: t.product.id, ref: productRef(t.product.number), name: t.product.name, imageUrl: t.product.imageUrl, stage: t.product.stage, brand: t.product.brand },
   };
 }
@@ -97,6 +106,26 @@ export async function getQueue(user: QueueUser) {
     review,
     unassigned,
   };
+}
+
+/** Products of this media buyer whose makers are waiting for the brief, longest wait first. Admins also get products without a media buyer. */
+export async function getBriefsToWrite(user: QueueUser) {
+  if (!can(user, "brief.edit")) return [];
+  const products = await db.product.findMany({
+    where: {
+      AND: [productScope(user), { OR: [{ creativeBrief: null }, { creativeBrief: "" }] }, user.role === "ADMIN" ? { OR: [{ mediaBuyerId: user.id }, { mediaBuyerId: null }] } : { mediaBuyerId: user.id }],
+      stage: { notIn: ["COMPLETED", "KILLED"] },
+    },
+    select: {
+      id: true, name: true, imageUrl: true, stage: true, creativeBrief: true,
+      brand: { select: { name: true, color: true } },
+      tasks: { select: { type: true, status: true, createdAt: true } },
+    },
+  });
+  return products
+    .map((p) => ({ id: p.id, name: p.name, imageUrl: p.imageUrl, brand: p.brand, since: briefWaitingSince(p) }))
+    .filter((p): p is typeof p & { since: Date } => p.since !== null)
+    .sort((a, b) => a.since.getTime() - b.since.getTime());
 }
 
 /** Menu badge: the same numbers the dashboard shows (my open tasks + reviews waiting on me). */

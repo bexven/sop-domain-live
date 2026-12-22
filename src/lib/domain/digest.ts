@@ -17,6 +17,8 @@ export type DigestCounts = {
   review: number;
   /** Products waiting for their approval (Product review). */
   approvals: number;
+  /** Products whose makers wait for this person's creative brief. */
+  briefs?: number;
   /** Unread @mentions since yesterday's summary. */
   mentions: number;
 };
@@ -27,14 +29,15 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function buildDigest(name: string, c: DigestCounts): Digest | null {
   const lines: string[] = [];
-  if (c.overdue) lines.push(`⏰ ${plural(c.overdue, "task")} overdue`);
+  if (c.overdue) lines.push(`⏰ ${plural(c.overdue, "task")} late`);
   if (c.dueToday) lines.push(`📅 ${plural(c.dueToday, "task")} due today`);
   if (c.todo) lines.push(`📝 ${plural(c.todo, "task")} to do`);
   if (c.revision) lines.push(`🔁 ${plural(c.revision, "task")} sent back for changes`);
   if (c.review) lines.push(`👀 ${c.review} waiting for your review`);
   if (c.approvals) lines.push(`✅ ${plural(c.approvals, "product")} waiting for your approval`);
+  if (c.briefs) lines.push(`📄 ${plural(c.briefs, "creative brief")} to write`);
   if (c.mentions) lines.push(`💬 ${plural(c.mentions, "new mention")}`);
-  const total = c.todo + c.revision + c.review + c.approvals + c.mentions;
+  const total = c.todo + c.revision + c.review + c.approvals + (c.briefs ?? 0) + c.mentions;
   if (total === 0) return null;
   return { title: `Good morning, ${name.split(" ")[0]}`, lines, total };
 }

@@ -14,7 +14,7 @@ import { NAV_ICONS } from "./nav-icons";
 import { useNavRouter } from "@/components/shell/nav-progress";
 
 type PaletteProduct = { id: string; ref: string; name: string; stage: ProductStage; imageUrl: string | null };
-type PaletteMore = { tasks: { id: string; productId: string; label: string; product: string; who: string | null }[]; board: { id: string; ref: string; title: string; done: boolean }[]; orders: { id: string; productId: string; title: string; product: string }[]; shipments: { id: string; ref: string; product: string }[] };
+type PaletteMore = { tasks: { id: string; productId: string; label: string; batch: string | null; product: string; who: string | null }[]; board: { id: string; ref: string; title: string; done: boolean }[]; orders: { id: string; productId: string; title: string; product: string }[]; shipments: { id: string; ref: string; product: string }[] };
 
 export const OPEN_PALETTE_EVENT = "sop:open-palette";
 export const NEW_PRODUCT_EVENT = "sop:new-product";
@@ -149,10 +149,10 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 {more?.tasks.length ? (
                   <Command.Group heading="Tasks">
                     {more.tasks.map((t) => (
-                      <PaletteItem key={t.id} id={t.id} text={`task ${t.label} ${t.product} ${t.who ?? ""}`} onSelect={() => go(`/products/${t.productId}?task=${t.id}`)}>
+                      <PaletteItem key={t.id} id={t.id} text={`task ${t.label} ${t.batch ?? ""} ${t.product} ${t.who ?? ""}`} onSelect={() => go(`/products/${t.productId}?task=${t.id}`)}>
                         <ListChecksIcon className="size-4 text-slate-500" />
                         <span className="min-w-0 flex-1 truncate">
-                          {t.label} <span className="text-slate-500">· {t.product}</span>
+                          {t.label} <span className="text-slate-500">· {t.product}{t.batch ? ` · ${t.batch}` : ""}</span>
                         </span>
                         {t.who ? <span className="text-meta text-slate-500">{t.who}</span> : null}
                       </PaletteItem>

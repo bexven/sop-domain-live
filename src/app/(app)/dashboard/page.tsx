@@ -4,7 +4,7 @@ import { AddProductButton } from "@/components/research/add-product-button";
 import { canAddProduct, canAddRunningProduct } from "@/lib/domain/resources";
 import { getBrands } from "@/lib/server/queries/product";
 import Link from "next/link";
-import { InboxIcon, ListChecksIcon, UsersIcon } from "lucide-react";
+import { InboxIcon, ListChecksIcon, PencilIcon, UsersIcon } from "lucide-react";
 import { ListGroup, ListRow, StatStrip } from "@/components/common/list-view";
 import { NoAccessNotice } from "@/components/dashboard/no-access-notice";
 import { WelcomeGuide } from "@/components/dashboard/welcome-guide";
@@ -24,7 +24,8 @@ import { noAccessLabel } from "@/lib/domain/no-access";
 import { can } from "@/lib/domain/permissions";
 import { requireUser } from "@/lib/server/auth/current-user";
 import { db } from "@/lib/server/db";
-import { getQueue, getTeamStats } from "@/lib/server/queries/queue";
+import { daysLate, VERY_LATE_DAYS } from "@/lib/domain/due";
+import { getBriefsToWrite, getQueue, getTeamStats } from "@/lib/server/queries/queue";
 import { listProducts } from "@/lib/server/queries/products";
 import { filterRows, PIP_FILTERS, ProductsInProgress, type PipFilter } from "@/components/dashboard/products-in-progress";
 import { AutoRefresh } from "@/components/common/auto-refresh";
@@ -55,11 +56,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const senior = can(user, "task.review");
   const sp = await searchParams;
   const denied = noAccessLabel(sp.denied);
-  const [q, products, team, boardTasks] = await Promise.all([
+  const [q, products, team, boardTasks, briefs] = await Promise.all([
     getQueue(user),
     isAdmin ? listProducts(user) : Promise.resolve([]),
     isAdmin ? getTeamStats(user) : Promise.resolve(null),
     getMyManualTasks(user),
+    getBriefsToWrite(user),
   ]);
   const testOrders = canPlaceTestOrder(user) ? await getOpenTestOrders(user) : [];
   // Product review: products waiting for an approve / not-approved decision (people who review products).
@@ -84,7 +86,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const brands = canAddProduct(user) ? await getBrands(user) : [];
   const running = products.filter((p) => p.stage !== "COMPLETED" && p.stage !== "KILLED");
   const mine = q.today.length + q.upcoming.length + q.overdue.length + q.revision.length;
-  const total = mine + toApprove.length + q.review.length + q.unassigned.length + boardTasks.length + testOrders.length + q.sent.length + q.done.length;
+  const total = mine + briefs.length + toApprove.length + q.review.length + q.unassigned.length + boardTasks.length + testOrders.length + q.sent.length + q.done.length;
+  const now = new Date();
+  const veryLate = q.overdue.filter((t) => t.dueAt && daysLate(new Date(t.dueAt), now) >= VERY_LATE_DAYS);
+  const late = q.overdue.filter((t) => !veryLate.includes(t));
   const h = hour();
   const greeting = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
   const show = (PIP_FILTERS.find((f) => f.key === sp.show)?.key ?? "all") as PipFilter;
@@ -94,16 +99,17 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const stats = team && tab === "team"
     ? [
         { label: "open tasks", value: team.pending },
-        { label: "overdue", value: team.overdue, tone: "danger" as const, href: "/dashboard?tab=team&show=overdue" },
+        { label: "late", value: team.overdue, tone: "danger" as const, href: "/dashboard?tab=team&show=overdue" },
         { label: "due today", value: team.today, tone: "warn" as const },
         { label: "need changes", value: team.revision, tone: "warn" as const, href: "/dashboard?tab=team&show=revision" },
         { label: "waiting for review", value: team.review, tone: "accent" as const, href: "/dashboard?tab=team&show=review" },
       ]
     : [
         { label: "my open tasks", value: mine },
-        { label: "overdue", value: q.overdue.length, tone: "danger" as const, href: q.overdue.length ? "#q-overdue" : undefined },
+        { label: "late", value: q.overdue.length, tone: "danger" as const, href: veryLate.length ? "#q-overdue" : late.length ? "#q-late" : undefined },
         { label: "due today", value: q.today.length, tone: "warn" as const, href: q.today.length ? "#q-today" : undefined },
         { label: "need changes", value: q.revision.length, tone: "warn" as const, href: q.revision.length ? "#q-revision" : undefined },
+        ...(briefs.length ? [{ label: briefs.length === 1 ? "brief to write" : "briefs to write", value: briefs.length, tone: "warn" as const, href: "#q-briefs" }] : []),
         ...(toApprove.length ? [{ label: "products to approve", value: toApprove.length, tone: "accent" as const, href: "#q-approve" }] : []),
         ...(senior ? [{ label: "to review", value: q.review.length, tone: "accent" as const, href: q.review.length ? "#q-review" : undefined }] : []),
         ...(testOrders.length ? [{ label: "test orders", value: testOrders.length, href: "#q-tests" }] : []),
@@ -179,7 +185,34 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
         />
       ) : (
         <div id="my-work">
-          <QueueGroup group="overdue" items={q.overdue} />
+          <QueueGroup group="overdue" items={veryLate} />
+          <QueueGroup group="late" items={late} />
+          {briefs.length ? (
+            <ListGroup id="q-briefs" label="Briefs to write" tone="amber" count={briefs.length}>
+              {briefs.map((p) => {
+                const days = daysLate(p.since, now);
+                return (
+                  <ListRow key={p.id} href={`/products/${p.id}?phase=review&brief=1`} className={TEST_COLS}>
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <Thumbnail src={p.imageUrl} alt="" className="size-7 rounded-[6px]" />
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-slate-900 group-hover/row:text-primary">{p.name}</span>
+                        <span className="block truncate text-meta font-normal text-slate-500">
+                          The makers are waiting for the brief{days > 0 ? ` · ${days} day${days === 1 ? "" : "s"}` : ""}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="flex items-center justify-between gap-3">
+                      <BrandPill brand={p.brand} />
+                      <span className="inline-flex h-7 items-center gap-1.5 rounded-control border border-slate-200 bg-white px-2 text-meta text-slate-800">
+                        <PencilIcon className="size-3.5" aria-hidden /> Write brief
+                      </span>
+                    </span>
+                  </ListRow>
+                );
+              })}
+            </ListGroup>
+          ) : null}
           {toApprove.length ? (
             <ListGroup id="q-approve" label="Products to approve" tone="indigo" count={toApprove.length}>
               {toApprove.map((p) => (

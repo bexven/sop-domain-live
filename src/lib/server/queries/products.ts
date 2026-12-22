@@ -5,6 +5,7 @@ import { computeMargin, marginBand } from "@/lib/domain/margin";
 import { canSeeProduct, type BrandViewer, type Subject } from "@/lib/domain/permissions";
 import { productScope } from "../services/brand-scope";
 import { deriveStepper } from "@/lib/domain/stepper";
+import { dueBucket } from "@/lib/domain/due";
 import { productRef } from "@/lib/format";
 import { db } from "../db";
 import { getMarginThresholds, laneProgress } from "./product";
@@ -76,8 +77,8 @@ export async function listProducts(viewer: Subject & BrandViewer & { id?: string
       }),
       assignees,
       nextDueAt: nextDue?.toISOString() ?? null,
-      // Overdue = work not yet done (to do / needs changes) past its due time — same rule as the dashboard counters.
-      overdue: open.some((t) => (t.status === "TODO" || t.status === "REVISION") && t.dueAt !== null && t.dueAt.getTime() < now),
+      // Overdue = work not yet done (to do / needs changes) past its due day — same rule as the dashboard counters.
+      overdue: open.some((t) => (t.status === "TODO" || t.status === "REVISION") && dueBucket(t.dueAt, new Date(now)) === "overdue"),
       openTaskCount: open.length,
       /** The viewer's own product: they are its media buyer or have (had) a task on it. */
       mine: Boolean(viewer.id) && (p.mediaBuyerId === viewer.id || p.createdById === viewer.id || p.tasks.some((t) => t.assignee?.id === viewer.id)),
