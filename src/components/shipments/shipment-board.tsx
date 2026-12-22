@@ -2,15 +2,15 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { BadgeCheckIcon, CheckIcon, CircleDollarSignIcon, PackageCheckIcon, PencilIcon, PlusIcon, RepeatIcon, SearchIcon, TruckIcon, WarehouseIcon } from "lucide-react";
+import { BadgeCheckIcon, CheckIcon, CircleDollarSignIcon, PackageCheckIcon, PencilIcon, PlusIcon, RepeatIcon, SearchIcon, Trash2Icon, TruckIcon, WarehouseIcon } from "lucide-react";
 import { toast } from "sonner";
 import { BrandPill } from "@/components/common/pills";
 import { Thumbnail } from "@/components/common/thumbnail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { matchesFilter, SHIPMENT_STATE_LABELS, shipmentRef, shipmentState, shipmentTotals, type ShipmentFilter, type ShipmentState } from "@/lib/domain/shipments";
+import { matchesFilter, SHIPMENT_STATE_LABELS, deleteShipmentQuestion, shipmentRef, shipmentState, shipmentTotals, type ShipmentFilter, type ShipmentState } from "@/lib/domain/shipments";
 import { formatBdt, formatDate } from "@/lib/format";
-import { setShipmentFlagAction } from "@/lib/server/actions/shipments";
+import { deleteShipmentAction, setShipmentFlagAction } from "@/lib/server/actions/shipments";
 import type { ShipmentBoard as Board, ShipmentDTO } from "@/lib/server/queries/shipments";
 import { cn } from "@/lib/utils";
 import { ShipmentDialog, type DialogMode } from "./shipment-dialog";
@@ -277,6 +277,18 @@ function ProductCell({ s }: { s: ShipmentDTO }) {
 }
 
 function RowActions({ s, onEdit, onReorder }: Pick<RowProps, "s" | "onEdit" | "onReorder">) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  function remove() {
+    if (!window.confirm(deleteShipmentQuestion(s))) return;
+    startTransition(async () => {
+      const r = await deleteShipmentAction({ productId: s.product.id, shipmentId: s.id });
+      if (r.ok) {
+        toast.success(r.message);
+        router.refresh();
+      } else toast.error(r.error);
+    });
+  }
   return (
     <span className="flex items-center justify-end gap-1">
       <Button size="icon-sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${shipmentRef(s.number)}`} title="Edit">
@@ -284,6 +296,17 @@ function RowActions({ s, onEdit, onReorder }: Pick<RowProps, "s" | "onEdit" | "o
       </Button>
       <Button size="icon-sm" variant="ghost" onClick={onReorder} aria-label={`Request reorder of ${s.product.name}`} title="Request reorder">
         <RepeatIcon />
+      </Button>
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+        disabled={pending}
+        onClick={remove}
+        aria-label={`Delete ${shipmentRef(s.number)}`}
+        title="Delete"
+      >
+        <Trash2Icon />
       </Button>
     </span>
   );

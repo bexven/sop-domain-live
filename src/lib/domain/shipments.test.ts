@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flagDay, matchesFilter, reorderDraft, shipmentState, shipmentTotals } from "./shipments";
+import { deleteShipmentQuestion, flagDay, matchesFilter, reorderDraft, shipmentState, shipmentTotals } from "./shipments";
 
 const base = { arrived: false, estimatedDeliveryOn: null as string | null, shippingPaid: false, shippingCostBdt: null as string | null };
 
@@ -60,5 +60,12 @@ describe("reorder", () => {
       shippingPaid: false,
       arrived: false,
     });
+  });
+});
+
+describe("deleting a shipment", () => {
+  it("says the product order stays", () => {
+    expect(deleteShipmentQuestion({ number: 4, product: { name: "Lamp" }, productOrder: null })).toBe("Delete shipment S-4 (Lamp)? This can't be undone.");
+    expect(deleteShipmentQuestion({ number: 4, product: { name: "Lamp" }, productOrder: { number: 1, name: "Eid stock" } })).toContain("“Eid stock” stays on the product page");
   });
 });

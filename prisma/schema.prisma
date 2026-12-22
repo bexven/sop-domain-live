@@ -230,6 +230,7 @@ model User {
   mentions             CommentMention[]
   notifications        Notification[]      @relation("NotifRecipient")
   events               ActivityEvent[]
+  adBudgetLogs         AdBudgetLog[]
   avatarAsset          Asset?              @relation("UserAvatar", fields: [avatarAssetId], references: [id])
   assetComments        AssetComment[]
   orders               ProductOrder[]      @relation("OrderCreator")
@@ -931,8 +932,47 @@ model AdPayment {
   updatedAt   DateTime   @updatedAt
   provider    AdProvider @relation(fields: [providerId], references: [id])
   credits     AdCredit[]
+  payments    AdBillPayment[]
 
   @@index([paidOn])
+}
+
+/// One payment to the provider for a bill; a bill can be paid in parts.
+/// AdPayment.paid / paidAt are kept in step (paid = nothing left to pay) so older releases still read them.
+model AdBillPayment {
+  id          String    @id @default(cuid())
+  fundId      String
+  amountBdt   Decimal   @db.Decimal(14, 2)
+  paidOn      DateTime  @db.Date
+  reference   String?
+  note        String?
+  createdById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  fund        AdPayment @relation(fields: [fundId], references: [id], onDelete: Cascade)
+
+  @@index([fundId, paidOn])
+}
+
+enum AdLogAction {
+  ADDED
+  EDITED
+  DELETED
+}
+
+/// Who added, edited or deleted what on Ad budget. Kept after the record itself is deleted.
+model AdBudgetLog {
+  id        String      @id @default(cuid())
+  action    AdLogAction
+  /// What it was, e.g. "Ad fund #3" or "Payment on ad fund #3".
+  item      String
+  /// [{ label, from, to }], already formatted for reading.
+  changes   Json
+  actorId   String
+  createdAt DateTime    @default(now())
+  actor     User        @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
 }
 
 /// Funds credited to one ad account from a payment, in the account's currency. rateToBdt values it in BDT

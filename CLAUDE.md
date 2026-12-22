@@ -343,6 +343,16 @@ src/generated/     Prisma client (generated, git-ignored)
   sent for review (`videosRequired()` / `videoCountError()` in `domain/labels.ts`); stored on `TaskSubmission.videoCount` and
   shown to the reviewer ("4 videos in the folder").
 
+## Round 17 (bill payments, change log, shipment delete) — supersedes Rounds 9–10 where they differ
+- **Bills are paid in parts**: `AdBillPayment` (amount, paid on, reference, note) per ad fund. `billStatus()` = unpaid / part / paid and what's left; every
+  "paid / left to pay" total comes from the payments. `AdPayment.paid` / `paidAt` are only kept in step by `syncFund()` for older releases: never read them.
+  A payment can't be more than what's left or dated in the future, and a bill can't be edited to less than what's already paid. "Mark paid" was replaced by **Add payment** (50% / full buttons).
+- **Edit and delete** on Ad budget: funds and payments on the row (History rows open the same windows); accounts and providers on the Accounts tab,
+  deletable only while nothing uses them (otherwise make the account inactive).
+- **Change log** tab (`AdBudgetLog`, `logAd()`, `diffFacts()`): who added, edited (old → new) or deleted what; deleted records keep their details there.
+  Every new Ad budget action must call `logAd()`. Funds are loaded with `lockFund()` before changing them.
+- **Shipments** have Delete beside Edit and Reorder; the product order it came from stays; the product's History shows "deleted shipment S-n".
+
 ## WhatsApp follow-up — removed (Dec 2026)
 - A WhatsApp follow-up / Pathao / Replibee module was built and then **removed at the owner's request** (no pages, nav, permissions,
   cron or webhooks remain). Its migrations (`20261209090000_whatsapp_followup`, `20261210090000_followup_sequence`,

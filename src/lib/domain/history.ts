@@ -90,6 +90,7 @@ export function describeEvent(type: EventType, data: Data, task: string | null):
       return `added order${str(d.name) ? ` “${str(d.name)}”` : ""}`;
     case "ORDER_UPDATED":
       if (d.test) return `updated test order${str(d.name) ? ` “${str(d.name)}”` : ""}`;
+      if (d.shipment !== undefined && d.deleted) return `deleted shipment S-${String(d.shipment)}`;
       if (d.shipment !== undefined) return d.reorder ? "requested a reorder shipment" : "added a shipment";
       return "updated an order";
     case "SCALING_UPDATED":

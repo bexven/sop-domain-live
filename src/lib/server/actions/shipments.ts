@@ -99,11 +99,16 @@ export const setShipmentFlagAction = defineAction({
 export const deleteShipmentAction = defineAction({
   capability: "shipments.manage",
   schema: shipmentIdSchema,
-  run: async ({ productId, shipmentId }) => {
-    const s = await db.shipment.findUnique({ where: { id: shipmentId } });
-    if (!s || s.productId !== productId) throw new ActionError("That shipment no longer exists.");
-    await db.shipment.delete({ where: { id: shipmentId } });
+  run: async ({ productId, shipmentId }, { user }) => {
+    const s = await db.$transaction(async (tx) => {
+      const row = await tx.shipment.findUnique({ where: { id: shipmentId } });
+      if (!row || row.productId !== productId) throw new ActionError("That shipment no longer exists.");
+      await tx.shipment.delete({ where: { id: shipmentId } });
+      await logEvents(tx, [{ type: "ORDER_UPDATED", actorId: user.id, productId, data: { shipment: row.number, deleted: true } }]);
+      return row;
+    });
     revalidate();
+    revalidatePath(`/products/${productId}`);
     return { ok: true, message: `${shipmentRef(s.number)} deleted` };
   },
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costBreakdown, fundBill, fundHistory, monthOf, providerBalance, shiftMonth, sumBy } from "./ad-budget";
+import { billEditError, billStatus, costBreakdown, diffFacts, fundBill, fundFacts, fundHistory, halfOf, monthOf, paymentError, providerBalance, shiftMonth, sumBy } from "./ad-budget";
 
 describe("ad fund bill", () => {
   it("adds BDT credits, the fee and USD credits at the fund's rate", () => {
@@ -15,15 +15,52 @@ describe("ad fund bill", () => {
   });
 });
 
+describe("paying a bill in parts", () => {
+  it("is unpaid, part paid, then paid", () => {
+    expect(billStatus("10500.00", [])).toEqual({ state: "unpaid", paidBdt: "0.00", dueBdt: "10500.00" });
+    expect(billStatus("10500.00", [{ amountBdt: "5250" }])).toEqual({ state: "part", paidBdt: "5250.00", dueBdt: "5250.00" });
+    expect(billStatus("10500.00", [{ amountBdt: "5250" }, { amountBdt: "5250.00" }]).state).toBe("paid");
+  });
+  it("adds paisa exactly", () => {
+    expect(billStatus("0.30", [{ amountBdt: "0.1" }, { amountBdt: "0.2" }]).state).toBe("paid");
+    expect(halfOf("10500.01")).toBe("5250.01");
+  });
+  it("refuses more than what's left", () => {
+    expect(paymentError("1000", [{ amountBdt: "600" }], "400")).toBeNull();
+    expect(paymentError("1000", [{ amountBdt: "600" }], "400.01")).toContain("৳400");
+    expect(paymentError("1000", [{ amountBdt: "1000" }], "1")).toContain("already fully paid");
+  });
+  it("won't let a bill drop below what's paid", () => {
+    expect(billEditError("600", [{ amountBdt: "600" }])).toBeNull();
+    expect(billEditError("599", [{ amountBdt: "600" }])).toContain("Correct the payment first");
+  });
+});
+
+describe("change log", () => {
+  const base = { provider: "FundPro", receivedOn: "2026-11-02", credits: [{ accountName: "Timtom USD", currency: "USD", amount: "500" }], feeBdt: "0", usdRate: "124", billBdt: "62000.00", reference: null, note: null };
+  it("keeps only what changed, readable", () => {
+    expect(diffFacts(fundFacts(base), fundFacts({ ...base, usdRate: "125", billBdt: "62500.00" }))).toEqual([
+      { label: "USD rate", from: "৳124", to: "৳125" },
+      { label: "Bill", from: "৳62,000", to: "৳62,500" },
+    ]);
+  });
+  it("is empty when nothing changed (120 = 120.00)", () => {
+    expect(diffFacts(fundFacts(base), fundFacts({ ...base, usdRate: "124.0000", credits: [{ ...base.credits[0]!, amount: "500.00" }] }))).toEqual([]);
+  });
+  it("keeps every detail of a deleted record", () => {
+    expect(diffFacts(fundFacts(base), {}).map((c) => c.label)).toEqual(["Provider", "Received on", "Accounts", "USD rate", "Bill"]);
+  });
+});
+
 describe("provider balance", () => {
-  it("is what's still unpaid", () => {
-    expect(providerBalance([{ billBdt: "10500", paid: false }, { billBdt: "20000", paid: true }, { billBdt: "500.50", paid: false }])).toEqual({
-      owedBdt: "11000.50",
-      paidBdt: "20000.00",
+  it("is what's left on every bill", () => {
+    expect(providerBalance([{ billBdt: "10500", paidBdt: "5250" }, { billBdt: "20000", paidBdt: "20000" }, { billBdt: "500.50", paidBdt: "0" }])).toEqual({
+      owedBdt: "5750.50",
+      paidBdt: "25250.00",
       unpaidCount: 2,
       settled: false,
     });
-    expect(providerBalance([{ billBdt: "100", paid: true }]).settled).toBe(true);
+    expect(providerBalance([{ billBdt: "100", paidBdt: "100" }]).settled).toBe(true);
   });
 });
 
@@ -43,8 +80,10 @@ describe("cost breakdown and history", () => {
       provider: "FundPro",
       receivedOn: "2026-11-02",
       feeBdt: "500",
-      paid: true,
-      paidOn: "2026-11-05",
+      payments: [
+        { id: "p1", amountBdt: "36250.00", paidOn: "2026-11-05", reference: null },
+        { id: "p2", amountBdt: "36250.00", paidOn: "2026-11-20", reference: "TX2" },
+      ],
       billBdt: "72500.00",
       reference: "TX1",
       credits: [
@@ -52,12 +91,16 @@ describe("cost breakdown and history", () => {
         { id: "c2", accountName: "Timtom USD", currency: "USD", amount: "500", billBdt: "62000.00", rate: "124" },
       ],
     },
-    { id: "f2", number: 2, provider: "FundPro", receivedOn: "2026-11-06", feeBdt: "0", paid: false, paidOn: null, billBdt: "100.00", reference: null, credits: [{ id: "c3", accountName: "Timtom USD", currency: "USD", amount: "1", billBdt: "100.00", rate: "100" }] },
+    { id: "f2", number: 2, provider: "FundPro", receivedOn: "2026-11-06", feeBdt: "0", payments: [], billBdt: "100.00", reference: null, credits: [{ id: "c3", accountName: "Timtom USD", currency: "USD", amount: "1", billBdt: "100.00", rate: "100" }] },
   ];
   it("counts USD at its rate in the month's cost", () => {
     expect(costBreakdown(funds)).toEqual({ bdtBdt: "10000.00", foreignBdt: "62100.00", foreignByCurrency: { USD: "501.00" }, foreignBdtByCurrency: { USD: "62100.00" }, feeBdt: "500.00", totalBdt: "72600.00" });
   });
   it("lists credits, fees and payments newest first", () => {
-    expect(fundHistory(funds).map((e) => `${e.date} ${e.kind}`)).toEqual(["2026-11-06 credit", "2026-11-05 paid", "2026-11-02 fee", "2026-11-02 credit", "2026-11-02 credit"]);
+    expect(fundHistory(funds).map((e) => `${e.date} ${e.kind}`)).toEqual(["2026-11-20 paid", "2026-11-06 credit", "2026-11-05 paid", "2026-11-02 fee", "2026-11-02 credit", "2026-11-02 credit"]);
+  });
+  it("marks part payments and falls back to the fund's reference", () => {
+    const paid = fundHistory(funds).filter((e) => e.kind === "paid");
+    expect(paid.map((e) => [e.part, e.reference])).toEqual([[true, "TX2"], [true, "TX1"]]);
   });
 });

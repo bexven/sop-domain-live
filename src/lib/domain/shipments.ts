@@ -86,3 +86,9 @@ export function reorderDraft(
 export function shipmentRef(n: number): string {
   return `S-${n}`;
 }
+
+/** Asked before deleting. The order on the product page is a separate record and stays. */
+export function deleteShipmentQuestion(s: { number: number; product: { name: string }; productOrder: { number: number; name: string | null } | null }): string {
+  const order = s.productOrder ? ` The order “${s.productOrder.name ?? `Order #${s.productOrder.number}`}” stays on the product page.` : "";
+  return `Delete shipment ${shipmentRef(s.number)} (${s.product.name})? This can't be undone.${order}`;
+}

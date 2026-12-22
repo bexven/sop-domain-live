@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { reorderDraft, shipmentRef } from "@/lib/domain/shipments";
+import { deleteShipmentQuestion, reorderDraft, shipmentRef } from "@/lib/domain/shipments";
 import { addListingAction, addVendorAction, deleteShipmentAction, saveShipmentAction } from "@/lib/server/actions/shipments";
 import type { ShipmentBoard, ShipmentDTO } from "@/lib/server/queries/shipments";
 
@@ -247,7 +247,7 @@ export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; boa
               className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
               disabled={pending}
               onClick={() => {
-                if (!window.confirm(`Delete ${shipmentRef(src!.number)}?`)) return;
+                if (!window.confirm(deleteShipmentQuestion(src!))) return;
                 startTransition(async () => {
                   const r = await deleteShipmentAction({ productId: src!.product.id, shipmentId: src!.id });
                   if (r.ok) {

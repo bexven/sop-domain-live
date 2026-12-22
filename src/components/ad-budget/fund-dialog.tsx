@@ -10,9 +10,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { fundBill } from "@/lib/domain/ad-budget";
+import { fundBill, halfOf } from "@/lib/domain/ad-budget";
 import { formatBdt } from "@/lib/format";
-import { addProviderAction, deleteFundAction, saveFundAction } from "@/lib/server/actions/ad-budget";
+import { deleteFundAction, saveFundAction, saveProviderAction } from "@/lib/server/actions/ad-budget";
 import type { AdBudget } from "@/lib/server/queries/ad-budget";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +24,7 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" })
 /** Record Ad Fund: provider, receive date, credited accounts (BDT / USD), the provider's bill, paid?, reference and note. */
 export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund | null; onClose: () => void }) {
   const router = useRouter();
-  const [providers, setProviders] = useState(data.providers);
+  const [providers, setProviders] = useState<{ id: string; name: string }[]>(data.providers);
   const [providerId, setProviderId] = useState(fund?.providerId ?? data.providers[0]?.id ?? "");
   const [newProvider, setNewProvider] = useState<string | null>(null);
   const [receivedOn, setReceivedOn] = useState(fund?.receivedOn ?? today());
@@ -33,8 +33,9 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
   );
   const [feeBdt, setFeeBdt] = useState(fund && Number(fund.feeBdt) > 0 ? fund.feeBdt : "");
   const [usdRate, setUsdRate] = useState(fund?.usdRate ?? "");
-  const [paid, setPaid] = useState(fund?.paid ?? false);
-  const [paidOn, setPaidOn] = useState(fund?.paidOn ?? today());
+  const [paid, setPaid] = useState<"no" | "part" | "full">("no");
+  const [paidAmount, setPaidAmount] = useState("");
+  const [paidOn, setPaidOn] = useState(today());
   const [reference, setReference] = useState(fund?.reference ?? "");
   const [note, setNote] = useState(fund?.note ?? "");
   const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
@@ -50,7 +51,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
     const name = newProvider?.trim() ?? "";
     if (name.length < 2) return;
     startTransition(async () => {
-      const r = await addProviderAction({ name });
+      const r = await saveProviderAction({ name });
       if (!r.ok) return void toast.error(r.error);
       const p = r.data as { id: string; name: string };
       setProviders((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
@@ -61,7 +62,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
 
   function save() {
     startTransition(async () => {
-      const r = await saveFundAction({ fundId: fund?.id ?? null, providerId, receivedOn, credits, feeBdt, usdRate, paid, paidOn: paid ? paidOn : null, reference, note });
+      const r = await saveFundAction({ fundId: fund?.id ?? null, providerId, receivedOn, credits, feeBdt, usdRate, paid, paidAmount: paid === "part" ? paidAmount : null, paidOn: paid === "no" ? null : paidOn, reference, note });
       if (!r.ok) {
         setErrors(r.fieldErrors ?? {});
         toast.error(r.error);
@@ -173,39 +174,57 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
             </p>
           </section>
 
-          <fieldset className="grid gap-2">
-            <legend className="mb-1 text-meta text-slate-700">Is it paid?</legend>
-            <div className="flex flex-wrap items-center gap-2">
-              <div role="radiogroup" aria-label="Is it paid?" className="inline-flex rounded-control bg-slate-900/[0.05] p-0.5">
-                {(
-                  [
-                    [true, "Yes"],
-                    [false, "No"],
-                  ] as const
-                ).map(([v, label]) => (
-                  <button
-                    key={label}
-                    type="button"
-                    role="radio"
-                    aria-checked={paid === v}
-                    onClick={() => setPaid(v)}
-                    className={cn(
-                      "cursor-pointer rounded-[8px] px-4 py-1.5 text-body transition-colors",
-                      paid === v ? (v ? "bg-emerald-600 text-white shadow-sm" : "bg-white text-slate-900 shadow-sm") : "text-slate-600 hover:text-slate-900",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
+          {fund ? (
+            fund.payments.length ? (
+              <p className="text-meta font-normal text-slate-600">
+                <span className="num font-medium text-slate-900">{formatBdt(fund.paidBdt)}</span> is already paid on this bill. To change a payment, use the pencil next to it on the Overview.
+              </p>
+            ) : null
+          ) : (
+            <fieldset className="grid gap-2">
+              <legend className="mb-1 text-meta text-slate-700">Is it paid?</legend>
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="radiogroup" aria-label="Is it paid?" className="inline-flex rounded-control bg-slate-900/[0.05] p-0.5">
+                  {(
+                    [
+                      ["no", "Not yet"],
+                      ["part", "Part of it"],
+                      ["full", "All of it"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button
+                      key={v}
+                      type="button"
+                      role="radio"
+                      aria-checked={paid === v}
+                      onClick={() => {
+                        setPaid(v);
+                        if (v === "part" && !paidAmount && Number(bill)) setPaidAmount(halfOf(bill));
+                      }}
+                      className={cn(
+                        "cursor-pointer rounded-[8px] px-3 py-1.5 text-body transition-colors",
+                        paid === v ? (v === "full" ? "bg-emerald-700 text-white shadow-sm" : "bg-white text-slate-900 shadow-sm") : "text-slate-600 hover:text-slate-900",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              {paid ? (
-                <label className="flex items-center gap-2 text-meta text-slate-700">
-                  Paid on
-                  <Input type="date" value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="num h-9 w-44" aria-label="Paid on" />
-                </label>
-              ) : null}
-            </div>
-          </fieldset>
+              {paid === "no" ? null : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {paid === "part" ? (
+                    <Field id="fd-paid" label="Paid now (৳) *" hint={`${formatBdt(Math.max(0, Number(bill) - Number(paidAmount || 0)))} left for later`} error={errors.paidAmount?.[0]}>
+                      <Input {...fieldA11y("fd-paid", errors.paidAmount?.[0], true)} value={paidAmount} onChange={(e) => setPaidAmount(numeric(e.target.value))} inputMode="decimal" className="num" />
+                    </Field>
+                  ) : null}
+                  <Field id="fd-paid-on" label="Paid on *" error={errors.paidOn?.[0]}>
+                    <Input {...fieldA11y("fd-paid-on", errors.paidOn?.[0])} type="date" max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="num" />
+                  </Field>
+                </div>
+              )}
+            </fieldset>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
             <Field id="fd-ref" label="Reference">
@@ -223,7 +242,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
               className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
               disabled={pending}
               onClick={() => {
-                if (!window.confirm(`Delete ad fund #${fund.number}?`)) return;
+                if (!window.confirm(`Delete ad fund #${fund.number}${fund.payments.length ? ` and its payments (${formatBdt(fund.paidBdt)})` : ""}? The change log keeps the details.`)) return;
                 startTransition(async () => {
                   const r = await deleteFundAction({ id: fund.id });
                   if (r.ok) {

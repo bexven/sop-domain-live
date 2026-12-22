@@ -61,7 +61,7 @@ export function HistoryButton({ productId }: { productId: string }) {
               </Button>
             </DialogPrimitive.Close>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          <div tabIndex={0} role="region" aria-label="Changes" className="min-h-0 flex-1 overflow-y-auto px-5 py-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset">
             {error ? <p className="text-body text-rose-700">{error}</p> : null}
             {entries === null && !error ? (
               <div className="grid gap-3" aria-hidden>
