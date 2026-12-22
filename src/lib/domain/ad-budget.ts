@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { formatBdt, formatDate, formatUsd } from "@/lib/format";
+import { billStatus } from "./installments";
 
 /**
  * Ad Budget (pure). The provider loads our ad accounts ("ad fund") and bills us in BDT (owner's rule):
@@ -28,34 +29,6 @@ export function fundBill(f: FundInput): string {
 }
 
 type Fund = { billBdt: string; paidBdt: string };
-
-/** A bill is unpaid, part paid (e.g. 50% now, 50% later) or paid. */
-export type BillState = "unpaid" | "part" | "paid";
-
-export function billStatus(billBdt: string, payments: { amountBdt: string }[]): { state: BillState; paidBdt: string; dueBdt: string } {
-  const paid = payments.reduce((s, p) => s.plus(p.amountBdt), new Decimal(0));
-  const due = Decimal.max(0, new Decimal(billBdt).minus(paid));
-  return { state: due.lte(0) ? "paid" : paid.gt(0) ? "part" : "unpaid", paidBdt: paid.toFixed(2), dueBdt: due.toFixed(2) };
-}
-
-/** A payment can't be more than what's left on the bill (`otherPayments` = every payment except the one being saved). */
-export function paymentError(billBdt: string, otherPayments: { amountBdt: string }[], amountBdt: string): string | null {
-  const { dueBdt } = billStatus(billBdt, otherPayments);
-  if (new Decimal(amountBdt).lte(dueBdt)) return null;
-  return Number(dueBdt) === 0 ? "This bill is already fully paid." : `Only ${formatBdt(dueBdt)} is left to pay on this bill.`;
-}
-
-/** A bill can't be corrected to less than what's already paid on it. */
-export function billEditError(newBillBdt: string, payments: { amountBdt: string }[]): string | null {
-  const { paidBdt } = billStatus(newBillBdt, payments);
-  if (new Decimal(paidBdt).lte(newBillBdt)) return null;
-  return `${formatBdt(paidBdt)} is already paid on this bill, but the new total is ${formatBdt(newBillBdt)}. Correct the payment first.`;
-}
-
-/** Half of a BDT amount, to the paisa. */
-export function halfOf(amountBdt: string): string {
-  return new Decimal(amountBdt).div(2).toDecimalPlaces(2).toString();
-}
 
 /** What we still owe the provider (what's left on every bill) and what's already paid. */
 export function providerBalance(funds: Fund[]) {

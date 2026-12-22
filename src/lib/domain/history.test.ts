@@ -7,6 +7,7 @@ describe("history lines", () => {
     expect(describeEvent("TASK_REVISION_REQUESTED", { note: "Brighter" }, "Square ads")).toBe("asked for changes on Square ads — “Brighter”");
     expect(describeEvent("PRODUCT_SENT_BACK", { to: "RESEARCH" }, null)).toBe("sent the product back to Research");
     expect(describeEvent("ORDER_UPDATED", { shipment: 12, deleted: true }, null)).toBe("deleted shipment S-12");
+    expect(describeEvent("ORDER_UPDATED", { name: "Eid stock", deleted: true }, null)).toBe("deleted order “Eid stock”");
     expect(describeEvent("ORDER_CREATED", { name: "Eid stock" }, null)).toBe("added order “Eid stock”");
   });
   it("never fails on odd data", () => {

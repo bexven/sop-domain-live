@@ -12,6 +12,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ShippingMethodPicker } from "@/components/common/shipping-method-picker";
+import { rateForMethod, shippingFromWeight, type ShippingMethodKey } from "@/lib/domain/margin";
+import { formatBdt } from "@/lib/format";
 import { deleteShipmentQuestion, reorderDraft, shipmentRef } from "@/lib/domain/shipments";
 import { addListingAction, addVendorAction, deleteShipmentAction, saveShipmentAction } from "@/lib/server/actions/shipments";
 import type { ShipmentBoard, ShipmentDTO } from "@/lib/server/queries/shipments";
@@ -25,7 +28,7 @@ function todayDhaka() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
 }
 
-export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; board: ShipmentBoard; onClose: () => void }) {
+export function ShipmentDialog({ mode, board, canAddOrders, onClose }: { mode: DialogMode; board: ShipmentBoard; canAddOrders: boolean; onClose: () => void }) {
   const router = useRouter();
   const src = mode.kind === "new" ? null : mode.shipment;
   const draft = mode.kind === "reorder" ? reorderDraft({ productId: src!.product.id, vendorId: src!.vendor?.id ?? null, quantity: src!.quantity, totalWeightKg: src!.totalWeightKg }, todayDhaka()) : null;
@@ -41,19 +44,31 @@ export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; boa
     quantity: draft ? String(draft.quantity) : src ? String(src.quantity) : "",
     shippingCostBdt: mode.kind === "edit" ? (src!.shippingCostBdt ?? "") : "",
     estimatedDeliveryOn: mode.kind === "edit" ? (src!.estimatedDeliveryOn ?? "") : "",
-    shippingPaid: mode.kind === "edit" ? src!.shippingPaid : false,
-    shippingPaidOn: mode.kind === "edit" ? (src!.shippingPaidOn ?? "") : "",
+    paidAmount: "",
+    paidOn: todayDhaka(),
     arrived: mode.kind === "edit" ? src!.arrived : false,
     arrivedOn: mode.kind === "edit" ? (src!.arrivedOn ?? "") : "",
     note: mode.kind === "edit" ? (src!.note ?? "") : "",
   });
+  // A re-order is also added to the product's orders (same prices as last time) unless it's unticked.
+  const orderFrom = mode.kind === "reorder" && canAddOrders ? src!.orderDraft : null;
+  const [addOrder, setAddOrder] = useState(Boolean(orderFrom));
+  const [order, setOrder] = useState({
+    name: orderFrom ? `Re-order of ${orderFrom.title.replace(/^Re-order of /, "")}`.slice(0, 80) : "",
+    buyingPriceBdt: orderFrom?.buyingPriceBdt ?? "",
+    sellingPriceBdt: orderFrom?.sellingPriceBdt ?? "",
+    shippingMethod: (orderFrom?.shippingMethod ?? "") as "" | ShippingMethodKey,
+  });
+  const withOrder = Boolean(orderFrom) && addOrder;
+  const perUnit = Number(v.totalWeightKg) > 0 && Number(v.quantity) > 0 ? (Number(v.totalWeightKg) / Number(v.quantity)).toFixed(3) : null;
+  const orderShipping = perUnit && order.shippingMethod ? shippingFromWeight(perUnit, rateForMethod(order.shippingMethod, { air: board.rates.AIR, sea: board.rates.SEA })) : null;
   const [newVendor, setNewVendor] = useState<string | null>(null);
   const [listing, setListing] = useState<{ name: string; brandId: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
   const [pending, startTransition] = useTransition();
   const err = (k: string) => errors[k]?.[0];
   const set = <K extends keyof typeof v>(k: K, val: (typeof v)[K]) => setV((p) => ({ ...p, [k]: val }));
-  const num = (k: "totalWeightKg" | "shippingCostBdt" | "quantity") => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const num = (k: "totalWeightKg" | "shippingCostBdt" | "quantity" | "paidAmount") => (e: React.ChangeEvent<HTMLInputElement>) =>
     set(k, k === "quantity" ? e.target.value.replace(/\D/g, "") : e.target.value.replace(/[^\d.]/g, ""));
 
   function saveVendor() {
@@ -89,6 +104,7 @@ export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; boa
         ...v,
         shipmentId: mode.kind === "edit" ? src!.id : null,
         reorderOfId: mode.kind === "reorder" ? src!.id : null,
+        order: withOrder ? order : null,
       });
       if (!r.ok) {
         setErrors(r.fieldErrors ?? {});
@@ -198,27 +214,66 @@ export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; boa
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="sh-cost" label="Shipping cost (BDT)" error={err("shippingCostBdt")}>
-              <Input {...fieldA11y("sh-cost", err("shippingCostBdt"))} value={v.shippingCostBdt} onChange={num("shippingCostBdt")} inputMode="decimal" className="num" placeholder="0" />
+            <Field
+              id="sh-cost"
+              label="Shipping cost (BDT)"
+              hint={withOrder && !v.shippingCostBdt && orderShipping ? `Leave empty to use weight × rate: ${formatBdt(Number(orderShipping) * Number(v.quantity))}` : undefined}
+              error={err("shippingCostBdt")}
+            >
+              <Input {...fieldA11y("sh-cost", err("shippingCostBdt"), withOrder && !v.shippingCostBdt && Boolean(orderShipping))} value={v.shippingCostBdt} onChange={num("shippingCostBdt")} inputMode="decimal" className="num" placeholder="0" />
             </Field>
-            <div className="hidden sm:block" />
+            {mode.kind === "edit" ? (
+              <div className="grid content-start gap-1.5 text-meta text-slate-700">
+                Shipping payments
+                <p className="font-normal text-slate-600">
+                  {src!.payments.length
+                    ? `Paid ${formatBdt(src!.shipping.paidBdt)} · Due ${formatBdt(src!.shipping.dueBdt)}. Change them with “${src!.shipping.state === "paid" ? "Payments" : "Add payment"}” in the list.`
+                    : src!.shipping.state === "paid"
+                      ? "Marked as paid."
+                      : "Nothing paid yet. Use “Add payment” in the list."}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Field id="sh-paid" label="Paid now (BDT)" error={err("paidAmount")}>
+                  <Input {...fieldA11y("sh-paid", err("paidAmount"))} value={v.paidAmount} onChange={num("paidAmount")} inputMode="decimal" className="num" placeholder="0" />
+                </Field>
+                {Number(v.paidAmount) > 0 ? (
+                  <Field id="sh-paid-on" label="Paid on" error={err("paidOn")}>
+                    <Input {...fieldA11y("sh-paid-on", err("paidOn"))} type="date" max={todayDhaka()} value={v.paidOn} onChange={(e) => set("paidOn", e.target.value)} className="num" />
+                  </Field>
+                ) : null}
+              </div>
+            )}
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid gap-2 rounded-control bg-slate-50 p-3 ring-1 ring-slate-200 ring-inset">
+          {orderFrom ? (
+            <section aria-label="Product order" className="grid gap-3 rounded-control bg-slate-50 p-3 ring-1 ring-slate-200 ring-inset">
               <label className="flex cursor-pointer items-center gap-2.5 text-body text-slate-800">
-                <Checkbox
-                  checked={v.shippingPaid}
-                  onCheckedChange={(c) => setV((p) => ({ ...p, shippingPaid: c === true, shippingPaidOn: c === true ? p.shippingPaidOn || todayDhaka() : "" }))}
-                />{" "}
-                Shipping charge paid
+                <Checkbox checked={addOrder} onCheckedChange={(c) => setAddOrder(c === true)} /> Add to the product&apos;s orders (counts in its totals and profit)
               </label>
-              {v.shippingPaid ? (
-                <Field id="sh-paid-on" label="Paid on" error={err("shippingPaidOn")}>
-                  <Input {...fieldA11y("sh-paid-on", err("shippingPaidOn"))} type="date" value={v.shippingPaidOn} onChange={(e) => set("shippingPaidOn", e.target.value)} className="num bg-white" />
-                </Field>
+              {addOrder ? (
+                <>
+                  <Field id="sh-o-name" label="Order name *" error={errors.order?.[0]}>
+                    <Input id="sh-o-name" value={order.name} onChange={(e) => setOrder({ ...order, name: e.target.value })} maxLength={80} className="bg-white" />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field id="sh-o-buy" label="Buying price / unit (BDT) *">
+                      <Input id="sh-o-buy" value={order.buyingPriceBdt} onChange={(e) => setOrder({ ...order, buyingPriceBdt: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" className="num bg-white" />
+                    </Field>
+                    <Field id="sh-o-sell" label="Selling price / unit (BDT) *">
+                      <Input id="sh-o-sell" value={order.sellingPriceBdt} onChange={(e) => setOrder({ ...order, sellingPriceBdt: e.target.value.replace(/[^\d.]/g, "") })} inputMode="decimal" className="num bg-white" />
+                    </Field>
+                  </div>
+                  <ShippingMethodPicker id="sh-o-method" value={order.shippingMethod} onChange={(m) => setOrder({ ...order, shippingMethod: m })} rates={board.rates} />
+                </>
               ) : null}
-            </div>
+            </section>
+          ) : mode.kind === "reorder" ? (
+            <p className="text-meta font-normal text-slate-600">This adds a shipment only: {canAddOrders ? "the product has no order to copy prices from. Add an order on its Orders tab if it should count in the totals." : "you don't have permission to add product orders."}</p>
+          ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2 rounded-control bg-slate-50 p-3 ring-1 ring-slate-200 ring-inset">
               <label className="flex cursor-pointer items-center gap-2.5 text-body text-slate-800">
                 <Checkbox
@@ -267,7 +322,7 @@ export function ShipmentDialog({ mode, board, onClose }: { mode: DialogMode; boa
             <Button variant="outline" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button onClick={save} disabled={pending || !v.productId || v.orderedBy.trim().length < 2 || !v.quantity}>
+            <Button onClick={save} disabled={pending || !v.productId || v.orderedBy.trim().length < 2 || !v.quantity || (withOrder && (order.name.trim().length < 2 || !order.buyingPriceBdt || !order.sellingPriceBdt || !order.shippingMethod || !perUnit))}>
               {mode.kind === "new" ? <PlusIcon /> : <SaveIcon />} {mode.kind === "edit" ? "Save" : mode.kind === "reorder" ? "Create re-order" : "Add shipment"}
             </Button>
           </div>

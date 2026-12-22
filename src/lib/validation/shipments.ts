@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { idSchema } from "./common";
+import { ShippingMethod } from "@/generated/prisma/enums";
+import { decimalString, idSchema } from "./common";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date");
 const optionalDay = z.union([day, z.literal("")]).optional().nullable().transform((v) => v || null);
@@ -25,19 +26,38 @@ export const shipmentSchema = z.object({
   quantity: z.coerce.number({ error: "Enter the quantity" }).int("Whole units only").min(1, "At least 1").max(10_000_000, "That's too many"),
   shippingCostBdt: optionalDecimal("Shipping cost", 2, 100_000_000),
   estimatedDeliveryOn: optionalDay,
-  shippingPaid: z.boolean().default(false),
-  shippingPaidOn: optionalDay,
+  /** Only read for a new shipment: shipping paid straight away (empty = nothing yet). */
+  paidAmount: optionalDecimal("Paid now", 2, 100_000_000),
+  paidOn: optionalDay,
   arrived: z.boolean().default(false),
   arrivedOn: optionalDay,
   note: z.string().trim().max(1000).optional().nullable().transform((v) => v || null),
+  /** A re-order that's also added to the product's orders, so it counts in its totals and profit. */
+  order: z
+    .object({
+      name: z.string().trim().min(2, "Name the order").max(80, "Keep the name under 80 characters"),
+      buyingPriceBdt: decimalString({ label: "Buying price", max: 10_000_000, allowZero: true, maxDecimals: 2 }),
+      sellingPriceBdt: decimalString({ label: "Selling price", max: 10_000_000, maxDecimals: 2 }),
+      shippingMethod: z.enum(ShippingMethod, { error: "Choose Air or Sea" }),
+    })
+    .optional()
+    .nullable()
+    .transform((v) => v ?? null),
 });
 
-export const shipmentFlagSchema = z.object({
+export const shipmentArrivedSchema = z.object({ productId: idSchema, shipmentId: idSchema, arrived: z.boolean() });
+
+/** One payment towards the shipping cost. */
+export const shipmentPaymentSchema = z.object({
   productId: idSchema,
   shipmentId: idSchema,
-  field: z.enum(["shippingPaid", "arrived"]),
-  value: z.boolean(),
+  paymentId: optionalId,
+  amount: optionalDecimal("Amount paid", 2, 100_000_000).refine((v) => Number(v) > 0, "How much was paid?").transform((v) => v!),
+  paidOn: day,
+  reference: z.string().trim().max(200).optional().nullable().transform((v) => v || null),
+  note: z.string().trim().max(1000).optional().nullable().transform((v) => v || null),
 });
+export const shipmentPaymentIdSchema = z.object({ productId: idSchema, shipmentId: idSchema, paymentId: idSchema });
 
 export const shipmentIdSchema = z.object({ productId: idSchema, shipmentId: idSchema });
 

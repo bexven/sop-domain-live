@@ -871,6 +871,8 @@ model Shipment {
   arrivedAt           DateTime?
   /// The day it reached our warehouse (editable; set to today when ticked).
   arrivedOn           DateTime? @db.Date
+  /// When the "late" alert went out for the current estimated day (a new day re-arms it).
+  lateNotifiedAt      DateTime?
   note                String?
   createdById         String
   createdAt           DateTime  @default(now())
@@ -881,12 +883,30 @@ model Shipment {
   productOrder ProductOrder?   @relation(fields: [productOrderId], references: [id], onDelete: SetNull)
   reorderOf    Shipment?       @relation("Reorders", fields: [reorderOfId], references: [id], onDelete: SetNull)
   reorders     Shipment[]      @relation("Reorders")
+  payments     ShipmentPayment[]
 
   @@index([productId, orderedOn])
   @@index([arrived, estimatedDeliveryOn])
 }
 
 /// Ad Budget: the third-party fund provider we pay (in BDT) to load our ad accounts.
+/// One payment towards a shipment's shipping cost (any amount, any number of times).
+/// Shipment.shippingPaid / shippingPaidOn are kept in step (paid = nothing left to pay).
+model ShipmentPayment {
+  id          String   @id @default(cuid())
+  shipmentId  String
+  amountBdt   Decimal  @db.Decimal(14, 2)
+  paidOn      DateTime @db.Date
+  reference   String?
+  note        String?
+  createdById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  shipment    Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, paidOn])
+}
+
 model AdProvider {
   id        String      @id @default(cuid())
   name      String      @unique

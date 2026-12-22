@@ -9,6 +9,9 @@ import { normalizePermissions } from "@/lib/domain/permissions";
 import { db } from "../db";
 import { getBriefsToWrite, reviewWhere } from "../queries/queue";
 import { notify } from "./events";
+import { notifySupply } from "./supply-alerts";
+import { lateAlertDue, shipmentRef } from "@/lib/domain/shipments";
+import { formatDate } from "@/lib/format";
 import { DUE_SOON_HOURS, reminderKind } from "@/lib/domain/reminders";
 import { TASK_TYPE_LABELS } from "@/lib/domain/labels";
 
@@ -316,6 +319,20 @@ export async function runDueReminders(now = new Date()) {
     await notify(db as never, "system", [
       { userId: p.mediaBuyerId, type: "DUE_REMINDER", productId: p.id, link: `/products/${p.id}?phase=review&brief=1`, message: `📝 Write the brief for ${p.name}: the designers and editor are waiting for it` },
     ]);
+    sent++;
+  }
+  // Shipments past their estimated day: one alert per estimated day.
+  const incoming = await db.shipment.findMany({
+    where: { arrived: false, lateNotifiedAt: null, estimatedDeliveryOn: { not: null, lt: now } },
+    select: { id: true, number: true, quantity: true, arrived: true, estimatedDeliveryOn: true, lateNotifiedAt: true, product: { select: { id: true, name: true, mediaBuyerId: true } } },
+    take: 200,
+  });
+  for (const s of incoming) {
+    if (!lateAlertDue({ ...s, estimatedDeliveryOn: s.estimatedDeliveryOn!.toISOString().slice(0, 10) }, now)) continue;
+    const claimed = await db.shipment.updateMany({ where: { id: s.id, arrived: false, lateNotifiedAt: null }, data: { lateNotifiedAt: now } });
+    if (claimed.count !== 1) continue;
+    const message = `🚚 ${shipmentRef(s.number)} is late: ${s.quantity.toLocaleString("en-IN")} × ${s.product.name}, expected ${formatDate(s.estimatedDeliveryOn!)}`;
+    await notifySupply(db as never, "system", s.product, message, { supplyChain: true, toShipments: true, type: "DUE_REMINDER" });
     sent++;
   }
   if (sent) await flushAlerts();

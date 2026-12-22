@@ -2,7 +2,8 @@ import "server-only";
 import Decimal from "decimal.js";
 import type { AdLogAction } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
-import { billStatus, creditBdt, diffFacts, fundFacts, type Facts } from "@/lib/domain/ad-budget";
+import { creditBdt, diffFacts, fundFacts, type Facts } from "@/lib/domain/ad-budget";
+import { billStatus } from "@/lib/domain/installments";
 import type { Tx } from "../db";
 
 const day = (d: Date) => d.toISOString().slice(0, 10);

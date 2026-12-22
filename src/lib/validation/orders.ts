@@ -26,6 +26,8 @@ export const orderSchema = z.object({
   note: z.string().trim().max(2000).optional().transform((v) => v || null),
 });
 
+export const deleteOrderSchema = z.object({ productId: idSchema, orderId: idSchema, withShipment: z.boolean().default(false) });
+
 export const scalingSchema = z.object({
   productId: idSchema,
   scalable: z.enum(ScaleVerdict).nullable(),

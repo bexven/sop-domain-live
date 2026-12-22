@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billEditError, billStatus, costBreakdown, diffFacts, fundBill, fundFacts, fundHistory, halfOf, monthOf, paymentError, providerBalance, shiftMonth, sumBy } from "./ad-budget";
+import { costBreakdown, diffFacts, fundBill, fundFacts, fundHistory, monthOf, providerBalance, shiftMonth, sumBy } from "./ad-budget";
 
 describe("ad fund bill", () => {
   it("adds BDT credits, the fee and USD credits at the fund's rate", () => {
@@ -12,27 +12,6 @@ describe("ad fund bill", () => {
   });
   it("values USD at 0 until a rate is entered", () => {
     expect(fundBill({ credits: [{ amount: "100", currency: "USD" }], feeBdt: "0", usdRate: null })).toBe("0.00");
-  });
-});
-
-describe("paying a bill in parts", () => {
-  it("is unpaid, part paid, then paid", () => {
-    expect(billStatus("10500.00", [])).toEqual({ state: "unpaid", paidBdt: "0.00", dueBdt: "10500.00" });
-    expect(billStatus("10500.00", [{ amountBdt: "5250" }])).toEqual({ state: "part", paidBdt: "5250.00", dueBdt: "5250.00" });
-    expect(billStatus("10500.00", [{ amountBdt: "5250" }, { amountBdt: "5250.00" }]).state).toBe("paid");
-  });
-  it("adds paisa exactly", () => {
-    expect(billStatus("0.30", [{ amountBdt: "0.1" }, { amountBdt: "0.2" }]).state).toBe("paid");
-    expect(halfOf("10500.01")).toBe("5250.01");
-  });
-  it("refuses more than what's left", () => {
-    expect(paymentError("1000", [{ amountBdt: "600" }], "400")).toBeNull();
-    expect(paymentError("1000", [{ amountBdt: "600" }], "400.01")).toContain("৳400");
-    expect(paymentError("1000", [{ amountBdt: "1000" }], "1")).toContain("already fully paid");
-  });
-  it("won't let a bill drop below what's paid", () => {
-    expect(billEditError("600", [{ amountBdt: "600" }])).toBeNull();
-    expect(billEditError("599", [{ amountBdt: "600" }])).toContain("Correct the payment first");
   });
 });
 

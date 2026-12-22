@@ -7,16 +7,21 @@ import { Field } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { CURRENCIES, money, shiftMonth, type BillState } from "@/lib/domain/ad-budget";
+import { CURRENCIES, money, shiftMonth } from "@/lib/domain/ad-budget";
+import type { BillState } from "@/lib/domain/installments";
 import { formatBdt, formatDate, formatUsd } from "@/lib/format";
-import { deleteAccountAction, deleteFundAction, deleteProviderAction, saveAccountAction, saveProviderAction } from "@/lib/server/actions/ad-budget";
+import { deleteAccountAction, deleteBillPaymentAction, deleteFundAction, deleteProviderAction, saveAccountAction, saveBillPaymentAction, saveProviderAction } from "@/lib/server/actions/ad-budget";
 import type { AdBudget } from "@/lib/server/queries/ad-budget";
 import { cn } from "@/lib/utils";
 import { ChangeLog } from "./change-log";
 import { FundDialog } from "./fund-dialog";
-import { PaymentDialog, removePayment, type Fund, type Payment } from "./payment-dialog";
+import { DueStrip, PaymentDialog, PaymentList } from "@/components/common/installments";
 import { ViewTabs } from "@/components/common/list-view";
 import { useNavRouter } from "@/components/shell/nav-progress";
+
+type Fund = AdBudget["funds"][number];
+type Payment = Fund["payments"][number];
+const deletePayment = (id: string) => deleteBillPaymentAction({ id });
 
 export type Tab = "overview" | "spend" | "history" | "log" | "accounts";
 
@@ -51,7 +56,20 @@ export function AdBudgetView({ data, tab, canManage }: { data: AdBudget; tab: Ta
       {tab === "log" ? <ChangeLog log={data.log} /> : null}
       {tab === "accounts" ? <Accounts data={data} canManage={canManage} /> : null}
       {open?.kind === "fund" ? <FundDialog key={open.fund?.id ?? "new"} data={data} fund={open.fund} onClose={() => setOpen(null)} /> : null}
-      {open?.kind === "payment" ? <PaymentDialog key={open.payment?.id ?? "new"} fund={open.fund} payment={open.payment} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === "payment" ? (
+        <PaymentDialog
+          key={open.payment?.id ?? "new"}
+          title={`Ad fund #${open.fund.number}`}
+          label={`ad fund ${open.fund.number}`}
+          totalLabel="Provider's bill"
+          totalBdt={open.fund.billBdt}
+          payments={open.fund.payments}
+          payment={open.payment}
+          onSave={(p) => saveBillPaymentAction({ ...p, fundId: open.fund.id })}
+          onDelete={deletePayment}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -96,7 +114,7 @@ function Overview({ data, canManage, onOpen }: { data: AdBudget; canManage: bool
           label="Provider balance"
           alert={!o.settled}
           value={o.settled ? "Settled" : formatBdt(o.owedBdt)}
-          sub={o.settled ? "Every bill is paid" : `Left to pay the provider on ${o.unpaidCount} bill${o.unpaidCount === 1 ? "" : "s"}`}
+          sub={o.settled ? "Every bill is paid" : `Due to the provider on ${o.unpaidCount} bill${o.unpaidCount === 1 ? "" : "s"}`}
         />
         <Tile icon={WalletIcon} tone="text-emerald-600" label="Received · BDT accounts" value={formatBdt(o.monthReceivedByCurrency.BDT ?? 0)} sub={monthLabel(data.month)} />
         <Tile icon={WalletIcon} tone="text-sky-600" label="Received · USD accounts" value={formatUsd(o.monthReceivedByCurrency.USD ?? 0)} sub={monthLabel(data.month)} />
@@ -174,16 +192,14 @@ function FundRow({ f, canManage, onOpen }: { f: Fund; canManage: boolean; onOpen
         <span className="num text-meta text-slate-500">#{f.number}</span>
         <span className="num text-body text-slate-700">{d(f.receivedOn)}</span>
         <span className="font-medium text-slate-900">{f.provider}</span>
-        <span className="num text-section text-slate-900">{formatBdt(f.billBdt)}</span>
         <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta ring-1 ring-inset", state.pill)}>
           <CircleDollarSignIcon className="size-3.5" aria-hidden /> {state.label}
-          {f.state === "part" ? <span className="num"> · {formatBdt(f.dueBdt)} left</span> : null}
         </span>
         {canManage ? (
           <span className="ml-auto flex flex-wrap items-center gap-1">
             {f.state === "paid" ? null : (
               <Button size="sm" variant="outline" disabled={pending} onClick={() => onOpen({ kind: "payment", fund: f, payment: null })}>
-                <PlusIcon /> {f.state === "part" ? "Pay the rest" : "Add payment"}
+                <PlusIcon /> Add payment
               </Button>
             )}
             <Button size="sm" variant="ghost" disabled={pending} aria-label={`Edit ad fund ${f.number}`} onClick={() => onOpen({ kind: "fund", fund: f })}>
@@ -195,6 +211,7 @@ function FundRow({ f, canManage, onOpen }: { f: Fund; canManage: boolean; onOpen
           </span>
         ) : null}
       </div>
+      <DueStrip totalLabel="Provider's bill" totalBdt={f.billBdt} paidBdt={f.paidBdt} dueBdt={f.dueBdt} className="max-w-xl" />
       <ul className="flex flex-wrap gap-1.5">
         {f.credits.map((c) => (
           <li key={c.id} className="rounded-control bg-slate-50 px-2.5 py-1 text-meta text-slate-700 ring-1 ring-slate-900/[0.04] ring-inset">
@@ -215,41 +232,7 @@ function FundRow({ f, canManage, onOpen }: { f: Fund; canManage: boolean; onOpen
           {f.note}
         </p>
       ) : null}
-      {f.payments.length ? (
-        <ul aria-label={`Payments on ad fund ${f.number}`} className="divide-y divide-slate-900/[0.06] rounded-control bg-slate-50 ring-1 ring-slate-900/[0.04] ring-inset">
-          {f.payments.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-meta text-slate-700">
-              <span className="font-normal">Paid</span>
-              <span className="num font-semibold text-emerald-800">{formatBdt(p.amountBdt)}</span>
-              <span className="num">{d(p.paidOn)}</span>
-              {p.reference ? <span className="num font-normal text-slate-600">Ref {p.reference}</span> : null}
-              {p.note ? <span className="font-normal [overflow-wrap:anywhere] text-slate-600">{p.note}</span> : null}
-              {canManage ? (
-                <span className="ml-auto flex items-center">
-                  <Button size="icon-sm" variant="ghost" disabled={pending} title="Edit payment" aria-label={`Edit the ${formatBdt(p.amountBdt)} payment on ad fund ${f.number}`} onClick={() => onOpen({ kind: "payment", fund: f, payment: p })}>
-                    <PencilIcon />
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                    disabled={pending}
-                    title="Delete payment"
-                    aria-label={`Delete the ${formatBdt(p.amountBdt)} payment on ad fund ${f.number}`}
-                    onClick={() =>
-                      startTransition(async () => {
-                        if (await removePayment(f, p)) router.refresh();
-                      })
-                    }
-                  >
-                    <Trash2Icon />
-                  </Button>
-                </span>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <PaymentList label={`ad fund ${f.number}`} payments={f.payments} canManage={canManage} onEdit={(payment) => onOpen({ kind: "payment", fund: f, payment })} onDelete={deletePayment} />
     </li>
   );
 }
@@ -437,7 +420,7 @@ function Spend({ data }: { data: AdBudget }) {
             </span>
             {Number(m.unpaidBdt) ? (
               <span className="rounded-full bg-rose-50 px-2 py-0.5 text-rose-700 ring-1 ring-rose-200 ring-inset">
-                Left to pay <span className="num">{formatBdt(m.unpaidBdt)}</span>
+                Due <span className="num">{formatBdt(m.unpaidBdt)}</span>
               </span>
             ) : null}
             {Number(m.feeBdt) ? (

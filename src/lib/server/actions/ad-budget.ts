@@ -1,21 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { billEditError, fundBill, paymentError, paymentFacts, type Facts } from "@/lib/domain/ad-budget";
+import { fundBill, paymentFacts, type Facts } from "@/lib/domain/ad-budget";
+import { billEditError, paymentError } from "@/lib/domain/installments";
 import { formatBdt } from "@/lib/format";
 import { accountSchema, billPaymentSchema, fundSchema, providerSchema, recordIdSchema, spendSchema } from "@/lib/validation/ad-budget";
 import { ActionError, defineAction } from "../action";
 import { db } from "../db";
 import { factsOf, lockFund, logAd, syncFund } from "../services/ad-funds";
+import { checkPaidOn, dayDate } from "../services/supply";
 
 function revalidate() {
   revalidatePath("/ad-budget");
-}
-const dayDate = (d: string) => new Date(`${d}T00:00:00Z`);
-const todayDhaka = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Dhaka" }).format(new Date());
-
-function checkPaidOn(day: string) {
-  if (day > todayDhaka()) throw new ActionError("The payment date is in the future. Record a payment once it's made.");
 }
 
 /** Add a provider, or rename one. */
@@ -122,7 +118,7 @@ export const deleteAccountAction = defineAction({
 export const saveFundAction = defineAction({
   capability: "adbudget.manage",
   schema: fundSchema,
-  run: async ({ fundId, providerId, receivedOn, credits, feeBdt, usdRate, paid, paidAmount, paidOn, reference, note }, { user }) => {
+  run: async ({ fundId, providerId, receivedOn, credits, feeBdt, usdRate, paidAmount, paidOn, reference, note }, { user }) => {
     const number = await db.$transaction(async (tx) => {
       const before = fundId ? await lockFund(tx, fundId) : null;
       if (fundId && !before) throw new ActionError("That ad fund no longer exists.");
@@ -152,12 +148,11 @@ export const saveFundAction = defineAction({
       }
 
       const created = await tx.adPayment.create({ data: { ...data, createdById: user.id, credits: { create: creditRows } } });
-      if (paid !== "no" && paidOn) {
+      if (Number(paidAmount) > 0 && paidOn) {
         checkPaidOn(paidOn);
-        const amount = paid === "part" && paidAmount ? paidAmount : bill;
-        const err = paymentError(bill, [], amount);
+        const err = paymentError(bill, [], paidAmount);
         if (err) throw new ActionError(err);
-        await tx.adBillPayment.create({ data: { fundId: created.id, amountBdt: amount, paidOn: dayDate(paidOn), createdById: user.id } });
+        await tx.adBillPayment.create({ data: { fundId: created.id, amountBdt: paidAmount, paidOn: dayDate(paidOn), createdById: user.id } });
       }
       const after = await syncFund(tx, created.id);
       await logAd(tx, user.id, "ADDED", `Ad fund #${after.number}`, {}, factsOf(after));
@@ -189,7 +184,7 @@ export const saveBillPaymentAction = defineAction({
       return syncFund(tx, fundId);
     });
     revalidate();
-    return { ok: true, message: after.state === "paid" ? `Ad fund #${after.number} is fully paid` : `Payment saved · ${formatBdt(after.dueBdt)} left on ad fund #${after.number}` };
+    return { ok: true, message: after.state === "paid" ? `Ad fund #${after.number} is fully paid` : `Payment saved · ${formatBdt(after.dueBdt)} due on ad fund #${after.number}` };
   },
 });
 
@@ -207,7 +202,7 @@ export const deleteBillPaymentAction = defineAction({
       return syncFund(tx, fund.id);
     });
     revalidate();
-    return { ok: true, message: `Payment deleted · ${formatBdt(after.dueBdt)} left on ad fund #${after.number}` };
+    return { ok: true, message: `Payment deleted · ${formatBdt(after.dueBdt)} due on ad fund #${after.number}` };
   },
 });
 

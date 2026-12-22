@@ -9,13 +9,14 @@ import { Field, fieldA11y } from "@/components/common/field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { ShippingMethodPicker } from "@/components/common/shipping-method-picker";
 import { rateForMethod, SHIPPING_METHOD_LABELS, shippingFromWeight, type ShippingMethodKey } from "@/lib/domain/margin";
 import { addOrderError, canPlaceTestOrder, orderMath, orderTitle, testOrderState, type TestOrderState, orderSummary, SCALE_PLAN_LABELS, SCALE_PLANS, SCALE_VERDICT_LABELS, SCALE_VERDICTS } from "@/lib/domain/orders";
 import { can } from "@/lib/domain/permissions";
 import { formatBdt, formatDate } from "@/lib/format";
-import { confirmTestOrderAction, deleteTestOrderAction, moveToOrderingAction, placeTestOrderAction, saveOrderAction, saveScalingAction, saveTestOrderAction } from "@/lib/server/actions/orders";
+import { confirmTestOrderAction, deleteOrderAction, deleteTestOrderAction, moveToOrderingAction, placeTestOrderAction, saveOrderAction, saveScalingAction, saveTestOrderAction } from "@/lib/server/actions/orders";
 import type { OrderDTO, ProductDetail, TestOrderDTO } from "@/lib/server/queries/product";
 import { cn } from "@/lib/utils";
 import { Discussion } from "./discussion";
@@ -32,6 +33,7 @@ export function OrdersTab({ product, viewer }: { product: ProductDetail; viewer:
   const blocked = addOrderError(product);
   const summary = orderSummary(product.orders);
   const [editing, setEditing] = useState<OrderDTO | "new" | null>(null);
+  const [deleting, setDeleting] = useState<OrderDTO | null>(null);
   const [testEditing, setTestEditing] = useState<TestOrderDTO | "new" | null>(null);
   const day = today();
   const canPlace = canPlaceTestOrder(viewer);
@@ -137,9 +139,7 @@ export function OrdersTab({ product, viewer }: { product: ProductDetail; viewer:
                         <p className="num text-meta font-normal text-slate-500">{formatDate(new Date(`${o.orderedOn}T00:00:00Z`))}</p>
                       </div>
                       {canManage ? (
-                        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${orderTitle(o)}`} onClick={() => setEditing(o)} disabled={Boolean(blocked)}>
-                          <PencilIcon />
-                        </Button>
+                        <OrderActions o={o} blocked={Boolean(blocked)} onEdit={() => setEditing(o)} onDelete={() => setDeleting(o)} />
                       ) : null}
                     </div>
                     {o.note ? <p className="mt-1 text-meta font-normal [overflow-wrap:anywhere] text-slate-600">{o.note}</p> : null}
@@ -219,9 +219,7 @@ export function OrdersTab({ product, viewer }: { product: ProductDetail; viewer:
                         </td>
                         {canManage ? (
                           <td className="px-2 py-2.5">
-                            <Button variant="ghost" size="icon-sm" aria-label={`Edit ${orderTitle(o)}`} onClick={() => setEditing(o)} disabled={Boolean(blocked)}>
-                              <PencilIcon />
-                            </Button>
+                            <OrderActions o={o} blocked={Boolean(blocked)} onEdit={() => setEditing(o)} onDelete={() => setDeleting(o)} />
                           </td>
                         ) : null}
                       </tr>
@@ -243,7 +241,74 @@ export function OrdersTab({ product, viewer }: { product: ProductDetail; viewer:
       </div>
 
       <Discussion product={product} viewer={viewer} phase="ORDERS" />
+      {deleting ? <DeleteOrderDialog key={deleting.id} productId={product.id} order={deleting} onClose={() => setDeleting(null)} /> : null}
     </div>
+  );
+}
+
+function OrderActions({ o, blocked, onEdit, onDelete }: { o: OrderDTO; blocked: boolean; onEdit: () => void; onDelete: () => void }) {
+  return (
+    <span className="flex justify-end">
+      <Button variant="ghost" size="icon-sm" aria-label={`Edit ${orderTitle(o)}`} title="Edit" onClick={onEdit} disabled={blocked}>
+        <PencilIcon />
+      </Button>
+      <Button variant="ghost" size="icon-sm" className="text-rose-700 hover:bg-rose-50 hover:text-rose-800" aria-label={`Delete ${orderTitle(o)}`} title="Delete" onClick={onDelete}>
+        <Trash2Icon />
+      </Button>
+    </span>
+  );
+}
+
+/** Deleting an order asks what to do with its shipment: ticked unless it has arrived or something is paid on it. */
+function DeleteOrderDialog({ productId, order, onClose }: { productId: string; order: OrderDTO; onClose: () => void }) {
+  const router = useRouter();
+  const s = order.shipment;
+  const [withShipment, setWithShipment] = useState(Boolean(s && !s.arrived && !s.paidBdt));
+  const [pending, startTransition] = useTransition();
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete “{orderTitle(order)}”?</DialogTitle>
+          <DialogDescription>
+            {order.quantity.toLocaleString("en-IN")} units leave this product&apos;s order totals. This can&apos;t be undone.
+          </DialogDescription>
+        </DialogHeader>
+        {s ? (
+          <div className="grid gap-1.5 rounded-control bg-slate-50 p-3 ring-1 ring-slate-200 ring-inset">
+            <label className="flex cursor-pointer items-center gap-2.5 text-body text-slate-800">
+              <Checkbox checked={withShipment} onCheckedChange={(c) => setWithShipment(c === true)} /> Also delete its shipment S-{s.number}
+            </label>
+            {s.arrived || s.paidBdt ? (
+              <p className="text-meta font-normal text-amber-800">
+                S-{s.number} {[s.arrived ? "has arrived" : null, s.paidBdt ? `has ${formatBdt(s.paidBdt)} shipping paid` : null].filter(Boolean).join(" and ")}.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            className="bg-rose-700 text-white hover:bg-rose-800"
+            disabled={pending}
+            onClick={() =>
+              startTransition(async () => {
+                const r = await deleteOrderAction({ productId, orderId: order.id, withShipment });
+                if (r.ok) {
+                  toast.success(r.message);
+                  onClose();
+                  router.refresh();
+                } else toast.error(r.error);
+              })
+            }
+          >
+            <Trash2Icon /> Delete order
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

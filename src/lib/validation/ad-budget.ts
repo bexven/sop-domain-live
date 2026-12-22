@@ -47,19 +47,14 @@ export const fundSchema = z
       .nullable()
       .transform((v) => v || null)
       .refine((v) => v === null || /^\d+(\.\d{1,4})?$/.test(v), "Enter the dollar rate, e.g. 128.50"),
-    /** Only read when the fund is new; after that, payments are recorded on their own. */
-    paid: z.enum(["no", "part", "full"]).default("no"),
-    paidAmount: z.string().trim().optional().nullable().transform((v) => v || null),
+    /** Only read when the fund is new: what we paid straight away (empty = nothing yet). Later payments are recorded on their own. */
+    paidAmount: money0("Paid now"),
     paidOn: z.union([day, z.literal("")]).optional().nullable().transform((v) => v || null),
     reference: z.string().trim().max(200).optional().nullable().transform((v) => v || null),
     note: z.string().trim().max(1000).optional().nullable().transform((v) => v || null),
   })
   .superRefine((v, ctx) => {
-    if (v.fundId || v.paid === "no") return;
-    if (!v.paidOn) ctx.addIssue({ code: "custom", path: ["paidOn"], message: "When was it paid?" });
-    if (v.paid === "part" && !(v.paidAmount && /^\d+(\.\d{1,2})?$/.test(v.paidAmount) && Number(v.paidAmount) > 0)) {
-      ctx.addIssue({ code: "custom", path: ["paidAmount"], message: "How much was paid?" });
-    }
+    if (!v.fundId && Number(v.paidAmount) > 0 && !v.paidOn) ctx.addIssue({ code: "custom", path: ["paidOn"], message: "When was it paid?" });
   });
 
 /** One payment to the provider for a bill (all of it or a part). */

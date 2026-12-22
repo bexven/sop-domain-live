@@ -1,15 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import Decimal from "decimal.js";
-import { addOrderError, canPlaceTestOrder, moveToOrderingError, SCALE_VERDICT_LABELS } from "@/lib/domain/orders";
+import { addOrderError, canPlaceTestOrder, moveToOrderingError, orderTitle, SCALE_VERDICT_LABELS } from "@/lib/domain/orders";
 import { can } from "@/lib/domain/permissions";
-import { shippingFromWeight, SHIPPING_METHOD_LABELS } from "@/lib/domain/margin";
-import { confirmTestOrderSchema, orderSchema, placeTestOrderSchema, productIdSchema, scalingSchema, testOrderIdSchema, testOrderSchema } from "@/lib/validation/orders";
+import { shipmentFromOrder, shipmentRef, syncFromOrder } from "@/lib/domain/shipments";
+import { confirmTestOrderSchema, deleteOrderSchema, orderSchema, placeTestOrderSchema, productIdSchema, scalingSchema, testOrderIdSchema, testOrderSchema } from "@/lib/validation/orders";
 import { ActionError, defineAction } from "../action";
-import { db, type Tx } from "../db";
+import { db } from "../db";
 import { logEvents, notify } from "../services/events";
-import { settingsRateFor } from "../services/product-helpers";
+import { createOrder, dayDate, lockShipment, orderData, syncShipping } from "../services/supply";
+import { notifySupply } from "../services/supply-alerts";
 
 function revalidate() {
   revalidatePath("/", "layout");
@@ -34,72 +34,75 @@ export const moveToOrderingAction = defineAction({
   },
 });
 
-/** Add an order, or correct one. Each order keeps its own prices. */
+/** Add an order, or correct one. Each order keeps its own prices; its shipment follows (except what was changed there by hand). */
 export const saveOrderAction = defineAction({
   capability: "orders.manage",
   schema: orderSchema,
   run: async ({ productId, orderId, ...fields }, { user }) => {
-    await db.$transaction(async (tx) => {
+    const extra = await db.$transaction(async (tx) => {
       const p = await tx.product.findUnique({ where: { id: productId } });
       if (!p) throw new ActionError("This product no longer exists.");
       const err = addOrderError(p);
       if (err) throw new ActionError(err);
-      const existing = orderId ? await tx.productOrder.findUnique({ where: { id: orderId } }) : null;
-      if (orderId && (!existing || existing.productId !== productId)) throw new ActionError("That order no longer exists.");
-      // Shipping = weight × the method's rate per kg. An order keeps its rate while the method stays the same.
-      const settings = await tx.settings.findUnique({ where: { id: 1 } });
-      const rate =
-        existing?.shippingRatePerKgBdt && existing.shippingMethod === fields.shippingMethod
-          ? existing.shippingRatePerKgBdt.toString()
-          : settingsRateFor(fields.shippingMethod, settings);
-      const shipping = shippingFromWeight(fields.weightKg, rate);
-      if (!rate || !shipping) {
-        throw new ActionError(`An Admin needs to set the ${SHIPPING_METHOD_LABELS[fields.shippingMethod].toLowerCase()} shipping rate per kg in Settings first.`);
-      }
-      const data = {
-        name: fields.name,
-        quantity: fields.quantity,
-        buyingPriceBdt: fields.buyingPriceBdt,
-        weightKg: fields.weightKg,
-        shippingMethod: fields.shippingMethod,
-        shippingRatePerKgBdt: rate,
-        shippingCostBdt: shipping,
-        sellingPriceBdt: fields.sellingPriceBdt,
-        orderedOn: new Date(`${fields.orderedOn}T00:00:00Z`),
-        note: fields.note,
-      };
-      if (existing) {
+      if (orderId) {
+        const existing = await tx.productOrder.findUnique({ where: { id: orderId }, include: { shipment: { select: { id: true } } } });
+        if (!existing || existing.productId !== productId) throw new ActionError("That order no longer exists.");
+        const { data, forShipment } = await orderData(tx, fields, existing);
         await tx.productOrder.update({ where: { id: existing.id }, data });
         await logEvents(tx, [{ type: "ORDER_UPDATED", actorId: user.id, productId, data: { number: existing.number } }]);
-        return existing.number;
+        const s = existing.shipment ? await lockShipment(tx, existing.shipment.id, productId) : null;
+        if (!s) return "";
+        const before = shipmentFromOrder({
+          name: existing.name ?? "",
+          quantity: existing.quantity,
+          weightKg: existing.weightKg?.toString() ?? null,
+          shippingCostBdt: existing.shippingCostBdt.toString(),
+          orderedOn: existing.orderedOn.toISOString().slice(0, 10),
+        });
+        const current = { quantity: s.quantity, totalWeightKg: s.totalWeightKg?.toString() ?? null, shippingCostBdt: s.costBdt, orderedOn: s.orderedOn.toISOString().slice(0, 10), note: s.note };
+        const { changes, kept } = syncFromOrder(current, before, forShipment, s.shipping.paidBdt);
+        const { orderedOn, ...rest } = changes;
+        if (Object.keys(changes).length) {
+          await tx.shipment.update({ where: { id: s.id }, data: { ...rest, ...(orderedOn ? { orderedOn: dayDate(orderedOn) } : {}) } });
+          await syncShipping(tx, s.id, productId);
+        }
+        const ref = shipmentRef(s.number);
+        return (Object.keys(changes).length ? ` · ${ref} updated too` : "") + (kept.length ? ` · ${ref} keeps its own ${kept.join(" and ")}` : "");
       }
-      const last = await tx.productOrder.aggregate({ where: { productId }, _max: { number: true } });
-      const next = (last._max.number ?? 0) + 1;
-      const createdOrder = await tx.productOrder.create({
-        data: { ...data, productId, number: next, createdById: user.id, courierChargePct: settings?.courierChargePct ?? p.courierChargePct },
-      });
-      await logEvents(tx, [{ type: "ORDER_CREATED", actorId: user.id, productId, data: { number: next, name: fields.name, quantity: fields.quantity } }]);
+      const { order, forShipment } = await createOrder(tx, user.id, p, fields);
       // Every new order goes to Shipment Management (owner's rule), with the default vendor; Supply Chain adds the rest.
       const vendor = await tx.shippingVendor.findFirst({ where: { isDefault: true, active: true }, select: { id: true } });
       await tx.shipment.create({
-        data: {
-          productId,
-          productOrderId: createdOrder.id,
-          vendorId: vendor?.id ?? null,
-          orderedBy: user.name,
-          orderedOn: data.orderedOn,
-          quantity: fields.quantity,
-          totalWeightKg: new Decimal(fields.weightKg).times(fields.quantity).toDecimalPlaces(3).toString(),
-          shippingCostBdt: new Decimal(shipping).times(fields.quantity).toDecimalPlaces(2).toString(),
-          note: `From order “${fields.name}”`,
-          createdById: user.id,
-        },
+        data: { ...forShipment, orderedOn: order.orderedOn, productId, productOrderId: order.id, vendorId: vendor?.id ?? null, orderedBy: user.name, createdById: user.id },
       });
-      await notifySupply(tx, user.id, p, `${user.name} added order “${fields.name}” (${fields.quantity.toLocaleString("en-IN")} units) for ${p.name} · it's in Shipments`, true);
-      return next;
+      await notifySupply(tx, user.id, p, `${user.name} added order “${fields.name}” (${fields.quantity.toLocaleString("en-IN")} units) for ${p.name} · it's in Shipments`, { supplyChain: true });
+      return "";
     });
     revalidate();
-    return { ok: true, message: orderId ? `“${fields.name}” updated` : `“${fields.name}” added` };
+    return { ok: true, message: `“${fields.name}” ${orderId ? "updated" : "added"}${extra}` };
+  },
+});
+
+/** Deletes an order for good; its shipment goes too only when asked. */
+export const deleteOrderAction = defineAction({
+  capability: "orders.manage",
+  schema: deleteOrderSchema,
+  run: async ({ productId, orderId, withShipment }, { user }) => {
+    const message = await db.$transaction(async (tx) => {
+      const o = await tx.productOrder.findUnique({ where: { id: orderId }, include: { shipment: { select: { id: true, number: true } } } });
+      if (!o || o.productId !== productId) throw new ActionError("That order no longer exists.");
+      const name = orderTitle(o);
+      const gone = withShipment ? o.shipment : null;
+      if (gone) await tx.shipment.delete({ where: { id: gone.id } });
+      await tx.productOrder.delete({ where: { id: orderId } });
+      await logEvents(tx, [
+        { type: "ORDER_UPDATED", actorId: user.id, productId, data: { number: o.number, name, deleted: true } },
+        ...(gone ? [{ type: "ORDER_UPDATED" as const, actorId: user.id, productId, data: { shipment: gone.number, deleted: true } }] : []),
+      ]);
+      return `“${name}” deleted${gone ? ` with ${shipmentRef(gone.number)}` : ""}`;
+    });
+    revalidate();
+    return { ok: true, message };
   },
 });
 
@@ -121,19 +124,6 @@ export const saveScalingAction = defineAction({
   },
 });
 
-/** New orders and test orders tell the product's media buyer and every Admin (plus Supply Chain when asked). */
-async function notifySupply(tx: Tx, actorId: string, p: { id: string; mediaBuyerId: string | null }, message: string, withSupplyChain = false) {
-  const people = await tx.user.findMany({
-    where: {
-      active: true,
-      removedAt: null,
-      OR: [{ role: "ADMIN" }, { adminAccess: true }, { isMaster: true }, ...(withSupplyChain ? [{ role: "SUPPLY_CHAIN" as const }] : [])],
-    },
-    select: { id: true },
-  });
-  await notify(tx, actorId, [p.mediaBuyerId, ...people.map((a) => a.id)].map((userId) => ({ userId, type: "FEEDBACK" as const, productId: p.id, message })));
-}
-
 /** Ask for a test order (a few units to check quality). Admins / Media Buyers / Supply Chain then place it. */
 export const saveTestOrderAction = defineAction({
   capability: "orders.manage",
@@ -151,7 +141,7 @@ export const saveTestOrderAction = defineAction({
         await tx.testOrder.update({ where: { id: testOrderId }, data: { name, note, quality, ...dateChange } });
       } else {
         await tx.testOrder.create({ data: { name, note, productId, createdById: user.id } });
-        await notifySupply(tx, user.id, p, `${user.name} asked for test order “${name}” for ${p.name} · please place it and add the arrival date`, true);
+        await notifySupply(tx, user.id, p, `${user.name} asked for test order “${name}” for ${p.name} · please place it and add the arrival date`, { supplyChain: true });
       }
       await logEvents(tx, [{ type: "ORDER_UPDATED", actorId: user.id, productId, data: { test: true, name, quality } }]);
     });

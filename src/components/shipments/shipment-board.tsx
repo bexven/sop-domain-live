@@ -4,13 +4,14 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheckIcon, CheckIcon, CircleDollarSignIcon, PackageCheckIcon, PencilIcon, PlusIcon, RepeatIcon, SearchIcon, Trash2Icon, TruckIcon, WarehouseIcon } from "lucide-react";
 import { toast } from "sonner";
+import { PaymentDialog } from "@/components/common/installments";
 import { BrandPill } from "@/components/common/pills";
 import { Thumbnail } from "@/components/common/thumbnail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { matchesFilter, SHIPMENT_STATE_LABELS, deleteShipmentQuestion, shipmentRef, shipmentState, shipmentTotals, type ShipmentFilter, type ShipmentState } from "@/lib/domain/shipments";
 import { formatBdt, formatDate } from "@/lib/format";
-import { deleteShipmentAction, setShipmentFlagAction } from "@/lib/server/actions/shipments";
+import { deleteShipmentAction, deleteShipmentPaymentAction, saveShipmentPaymentAction, setShipmentArrivedAction } from "@/lib/server/actions/shipments";
 import type { ShipmentBoard as Board, ShipmentDTO } from "@/lib/server/queries/shipments";
 import { cn } from "@/lib/utils";
 import { ShipmentDialog, type DialogMode } from "./shipment-dialog";
@@ -34,10 +35,11 @@ const FILTERS: [ShipmentFilter, string][] = [
   ["arrived", "Arrived"],
 ];
 
-export function ShipmentBoard({ board, canManage }: { board: Board; canManage: boolean }) {
+export function ShipmentBoard({ board, canManage, canAddOrders }: { board: Board; canManage: boolean; canAddOrders: boolean }) {
   const [filter, setFilter] = useState<ShipmentFilter>("all");
   const [q, setQ] = useState("");
   const [dialog, setDialog] = useState<DialogMode | null>(null);
+  const [paying, setPaying] = useState<ShipmentDTO | null>(null);
   const today = todayDhaka();
   const totals = shipmentTotals(board.shipments, today);
   const counts: Record<ShipmentFilter, number> = {
@@ -60,6 +62,8 @@ export function ShipmentBoard({ board, canManage }: { board: Board; canManage: b
     canManage,
     onEdit: () => setDialog({ kind: "edit", shipment: s }),
     onReorder: () => setDialog({ kind: "reorder", shipment: s }),
+    // Without a cost there's nothing to pay against: the edit window asks for it first.
+    onPay: () => (s.shippingCostBdt === null ? setDialog({ kind: "edit", shipment: s }) : setPaying(s)),
   });
 
   return (
@@ -78,7 +82,7 @@ export function ShipmentBoard({ board, canManage }: { board: Board; canManage: b
         <Tile
           icon={CircleDollarSignIcon}
           tone="bg-amber-50 text-amber-700"
-          label="Shipping unpaid"
+          label="Shipping due"
           value={formatBdt(totals.unpaidCostBdt)}
           sub={`${totals.unpaid} shipment${totals.unpaid === 1 ? "" : "s"}`}
           active={filter === "unpaid"}
@@ -168,7 +172,19 @@ export function ShipmentBoard({ board, canManage }: { board: Board; canManage: b
         </>
       )}
 
-      {dialog ? <ShipmentDialog key={dialog.kind + (dialog.kind === "new" ? "" : dialog.shipment.id)} mode={dialog} board={board} onClose={() => setDialog(null)} /> : null}
+      {dialog ? <ShipmentDialog key={dialog.kind + (dialog.kind === "new" ? "" : dialog.shipment.id)} mode={dialog} board={board} canAddOrders={canAddOrders} onClose={() => setDialog(null)} /> : null}
+      {paying ? (
+        <PaymentDialog
+          title={`${shipmentRef(paying.number)} shipping`}
+          label={shipmentRef(paying.number)}
+          totalLabel="Shipping cost"
+          totalBdt={paying.shippingCostBdt!}
+          payments={paying.payments}
+          onSave={(p) => saveShipmentPaymentAction({ ...p, productId: paying.product.id, shipmentId: paying.id })}
+          onDelete={(paymentId) => deleteShipmentPaymentAction({ productId: paying.product.id, shipmentId: paying.id, paymentId })}
+          onClose={() => setPaying(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -214,7 +230,7 @@ function Tile({
   );
 }
 
-type RowProps = { s: ShipmentDTO; today: string; canManage: boolean; onEdit: () => void; onReorder: () => void };
+type RowProps = { s: ShipmentDTO; today: string; canManage: boolean; onEdit: () => void; onReorder: () => void; onPay: () => void };
 
 function StatePill({ s, today }: { s: ShipmentDTO; today: string }) {
   const state = shipmentState(s, today);
@@ -226,16 +242,45 @@ function StatePill({ s, today }: { s: ShipmentDTO; today: string }) {
   );
 }
 
+const PAID_PILL = {
+  paid: { label: "Paid", cls: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  part: { label: "Part paid", cls: "bg-amber-50 text-amber-800 ring-amber-200" },
+  unpaid: { label: "Payment pending", cls: "bg-amber-50 text-amber-800 ring-amber-200" },
+} as const;
+
 function PaidPill({ s }: { s: ShipmentDTO }) {
+  const { label, cls } = PAID_PILL[s.shipping.state];
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta whitespace-nowrap ring-1 ring-inset",
-        s.shippingPaid ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-amber-200",
-      )}
-    >
-      <CircleDollarSignIcon className="size-3.5" aria-hidden /> {s.shippingPaid ? "Paid" : "Payment pending"}
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta whitespace-nowrap ring-1 ring-inset", cls)}>
+      <CircleDollarSignIcon className="size-3.5" aria-hidden /> {label}
     </span>
+  );
+}
+
+/** The note, unless it only repeats the "From order" line. */
+const ownNote = (s: ShipmentDTO) => (s.productOrder && s.note === `From order “${s.productOrder.name}”` ? null : s.note);
+
+/** "Paid ৳8,000 · Due ৳16,000", or the last paid day once nothing is due. */
+function paidLine(s: ShipmentDTO): string | null {
+  if (s.shipping.state === "part") return `Paid ${formatBdt(s.shipping.paidBdt)} · Due ${formatBdt(s.shipping.dueBdt)}`;
+  const last = s.payments.at(-1);
+  return s.shipping.state === "paid" && last ? `Paid ${d(last.paidOn)}` : null;
+}
+
+/** Add a payment; once paid, the same window shows and corrects the payments. */
+function PayButton({ s, onPay }: { s: ShipmentDTO; onPay: () => void }) {
+  const ref = shipmentRef(s.number);
+  if (s.shipping.state === "paid") {
+    return s.payments.length ? (
+      <Button size="sm" variant="ghost" className="h-7 px-2 text-meta" onClick={onPay} aria-label={`Payments on ${ref}`}>
+        Payments
+      </Button>
+    ) : null;
+  }
+  return (
+    <Button size="sm" variant="outline" className="h-7 px-2 text-meta" onClick={onPay} aria-label={s.shippingCostBdt === null ? `Add shipping cost to ${ref}` : `Add payment to ${ref}`}>
+      <PlusIcon /> {s.shippingCostBdt === null ? "Add cost" : "Add payment"}
+    </Button>
   );
 }
 
@@ -312,16 +357,16 @@ function RowActions({ s, onEdit, onReorder }: Pick<RowProps, "s" | "onEdit" | "o
   );
 }
 
-function ShipmentRow({ s, today, canManage, onEdit, onReorder }: RowProps) {
+function ShipmentRow({ s, today, canManage, onEdit, onReorder, onPay }: RowProps) {
   const state = shipmentState(s, today);
   return (
     <tr className={cn("align-top transition-colors", s.arrived ? "bg-emerald-50/70" : state === "late" ? "bg-rose-50/50" : "hover:bg-slate-50/60")}>
       <td className="max-w-[340px] px-4 py-3">
         <ProductCell s={s} />
-        {s.note || s.productOrder || s.reorderOf ? (
+        {ownNote(s) || s.productOrder || s.reorderOf ? (
           <div className="mt-1.5 grid gap-0.5 pl-14">
             <Origin s={s} />
-            {s.note ? <span className="text-meta font-normal [overflow-wrap:anywhere] text-slate-600">{s.note}</span> : null}
+            {ownNote(s) ? <span className="text-meta font-normal [overflow-wrap:anywhere] text-slate-600">{s.note}</span> : null}
           </div>
         ) : null}
       </td>
@@ -335,9 +380,10 @@ function ShipmentRow({ s, today, canManage, onEdit, onReorder }: RowProps) {
       </td>
       <td className="px-3 py-3">
         <p className="num font-semibold text-slate-900">{s.shippingCostBdt ? formatBdt(s.shippingCostBdt) : "—"}</p>
+        {paidLine(s) ? <p className="num text-meta font-normal text-slate-600">{paidLine(s)}</p> : null}
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          {canManage && !s.shippingPaid ? <FlagButton s={s} field="shippingPaid" compact /> : <PaidPill s={s} />}
-          {s.shippingPaid && s.shippingPaidOn ? <span className="num text-meta font-normal text-slate-600">{d(s.shippingPaidOn)}</span> : null}
+          <PaidPill s={s} />
+          {canManage ? <PayButton s={s} onPay={onPay} /> : null}
         </div>
       </td>
       <td className="px-3 py-3">
@@ -345,7 +391,7 @@ function ShipmentRow({ s, today, canManage, onEdit, onReorder }: RowProps) {
         <p className={cn("num mt-1 text-meta font-normal", state === "late" ? "text-rose-700" : "text-slate-600")}>{arrivalLine(s)}</p>
         {canManage && !s.arrived ? (
           <div className="mt-1.5">
-            <FlagButton s={s} field="arrived" compact />
+            <ArrivedButton s={s} />
           </div>
         ) : null}
       </td>
@@ -358,7 +404,7 @@ function ShipmentRow({ s, today, canManage, onEdit, onReorder }: RowProps) {
   );
 }
 
-function ShipmentCard({ s, today, canManage, onEdit, onReorder }: RowProps) {
+function ShipmentCard({ s, today, canManage, onEdit, onReorder, onPay }: RowProps) {
   const state = shipmentState(s, today);
   return (
     <li
@@ -376,7 +422,7 @@ function ShipmentCard({ s, today, canManage, onEdit, onReorder }: RowProps) {
         {[
           ["Ordered", `${d(s.orderedOn)} · ${s.orderedBy}`],
           ["Qty · weight", `${s.quantity.toLocaleString("en-IN")}${s.totalWeightKg ? ` · ${Number(s.totalWeightKg)} kg` : ""}`],
-          ["Shipping", `${s.shippingCostBdt ? formatBdt(s.shippingCostBdt) : "—"}${s.shippingPaid && s.shippingPaidOn ? ` · paid ${d(s.shippingPaidOn)}` : ""}`],
+          ["Shipping", `${s.shippingCostBdt ? formatBdt(s.shippingCostBdt) : "—"}`],
           ["Arrival", arrivalLine(s)],
         ].map(([k, v]) => (
           <div key={k} className="min-w-0">
@@ -385,12 +431,13 @@ function ShipmentCard({ s, today, canManage, onEdit, onReorder }: RowProps) {
           </div>
         ))}
       </dl>
+      {paidLine(s) ? <p className="num text-meta font-normal text-slate-600">Shipping: {paidLine(s)}</p> : null}
       <Origin s={s} />
-      {s.note ? <p className="text-meta font-normal [overflow-wrap:anywhere] text-slate-600">{s.note}</p> : null}
+      {ownNote(s) ? <p className="text-meta font-normal [overflow-wrap:anywhere] text-slate-600">{s.note}</p> : null}
       {canManage ? (
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-900/[0.06] pt-3">
-          {s.shippingPaid ? null : <FlagButton s={s} field="shippingPaid" />}
-          {s.arrived ? null : <FlagButton s={s} field="arrived" />}
+          <PayButton s={s} onPay={onPay} />
+          {s.arrived ? null : <ArrivedButton s={s} />}
           <span className="ml-auto">
             <RowActions s={s} onEdit={onEdit} onReorder={onReorder} />
           </span>
@@ -400,22 +447,17 @@ function ShipmentCard({ s, today, canManage, onEdit, onReorder }: RowProps) {
   );
 }
 
-function FlagButton({ s, field, compact }: { s: ShipmentDTO; field: "shippingPaid" | "arrived"; compact?: boolean }) {
+function ArrivedButton({ s }: { s: ShipmentDTO }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const on = field === "arrived" ? s.arrived : s.shippingPaid;
-  const label = field === "arrived" ? (on ? "Arrived ✓" : "Mark arrived") : on ? "Paid ✓" : compact ? "Mark paid" : "Mark shipping paid";
   return (
     <Button
       size="sm"
-      variant={on ? "ghost" : field === "arrived" ? "default" : "outline"}
-      className={cn(on && "text-emerald-800 hover:bg-emerald-100", compact && "h-7 px-2 text-meta")}
+      className="h-7 px-2 text-meta"
       disabled={pending}
-      aria-pressed={on}
-      title={on ? "Click to undo" : undefined}
       onClick={() =>
         startTransition(async () => {
-          const r = await setShipmentFlagAction({ productId: s.product.id, shipmentId: s.id, field, value: !on });
+          const r = await setShipmentArrivedAction({ productId: s.product.id, shipmentId: s.id, arrived: true });
           if (r.ok) {
             toast.success(r.message);
             router.refresh();
@@ -423,7 +465,7 @@ function FlagButton({ s, field, compact }: { s: ShipmentDTO; field: "shippingPai
         })
       }
     >
-      {field === "arrived" ? <WarehouseIcon /> : <CircleDollarSignIcon />} {label}
+      <WarehouseIcon /> Mark arrived
     </Button>
   );
 }

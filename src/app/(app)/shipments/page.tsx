@@ -16,7 +16,7 @@ export default async function ShipmentsPage() {
         title="Shipments"
         description="Purchases on their way to our warehouse: vendor, weight, quantity, shipping cost and arrival. Orders added on a product page appear here automatically."
       />
-      <ShipmentBoard board={board} canManage={can(user, "shipments.manage")} />
+      <ShipmentBoard board={board} canManage={can(user, "shipments.manage")} canAddOrders={can(user, "orders.manage")} />
     </>
   );
 }

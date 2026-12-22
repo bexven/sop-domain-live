@@ -10,11 +10,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { fundBill, halfOf } from "@/lib/domain/ad-budget";
+import { fundBill } from "@/lib/domain/ad-budget";
 import { formatBdt } from "@/lib/format";
 import { deleteFundAction, saveFundAction, saveProviderAction } from "@/lib/server/actions/ad-budget";
 import type { AdBudget } from "@/lib/server/queries/ad-budget";
-import { cn } from "@/lib/utils";
 
 type Fund = AdBudget["funds"][number];
 const NEW_PROVIDER = "__new";
@@ -33,7 +32,6 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
   );
   const [feeBdt, setFeeBdt] = useState(fund && Number(fund.feeBdt) > 0 ? fund.feeBdt : "");
   const [usdRate, setUsdRate] = useState(fund?.usdRate ?? "");
-  const [paid, setPaid] = useState<"no" | "part" | "full">("no");
   const [paidAmount, setPaidAmount] = useState("");
   const [paidOn, setPaidOn] = useState(today());
   const [reference, setReference] = useState(fund?.reference ?? "");
@@ -62,7 +60,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
 
   function save() {
     startTransition(async () => {
-      const r = await saveFundAction({ fundId: fund?.id ?? null, providerId, receivedOn, credits, feeBdt, usdRate, paid, paidAmount: paid === "part" ? paidAmount : null, paidOn: paid === "no" ? null : paidOn, reference, note });
+      const r = await saveFundAction({ fundId: fund?.id ?? null, providerId, receivedOn, credits, feeBdt, usdRate, paidAmount, paidOn, reference, note });
       if (!r.ok) {
         setErrors(r.fieldErrors ?? {});
         toast.error(r.error);
@@ -79,7 +77,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
       <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{fund ? `Edit ad fund #${fund.number}` : "Record Ad Fund"}</DialogTitle>
-          <DialogDescription>What the provider loaded into our ad accounts, their bill, and whether it&apos;s paid.</DialogDescription>
+          <DialogDescription>What the provider loaded into our ad accounts, their bill, and what we paid so far.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -181,49 +179,21 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
               </p>
             ) : null
           ) : (
-            <fieldset className="grid gap-2">
-              <legend className="mb-1 text-meta text-slate-700">Is it paid?</legend>
-              <div className="flex flex-wrap items-center gap-2">
-                <div role="radiogroup" aria-label="Is it paid?" className="inline-flex rounded-control bg-slate-900/[0.05] p-0.5">
-                  {(
-                    [
-                      ["no", "Not yet"],
-                      ["part", "Part of it"],
-                      ["full", "All of it"],
-                    ] as const
-                  ).map(([v, label]) => (
-                    <button
-                      key={v}
-                      type="button"
-                      role="radio"
-                      aria-checked={paid === v}
-                      onClick={() => {
-                        setPaid(v);
-                        if (v === "part" && !paidAmount && Number(bill)) setPaidAmount(halfOf(bill));
-                      }}
-                      className={cn(
-                        "cursor-pointer rounded-[8px] px-3 py-1.5 text-body transition-colors",
-                        paid === v ? (v === "full" ? "bg-emerald-700 text-white shadow-sm" : "bg-white text-slate-900 shadow-sm") : "text-slate-600 hover:text-slate-900",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {paid === "no" ? null : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {paid === "part" ? (
-                    <Field id="fd-paid" label="Paid now (৳) *" hint={`${formatBdt(Math.max(0, Number(bill) - Number(paidAmount || 0)))} left for later`} error={errors.paidAmount?.[0]}>
-                      <Input {...fieldA11y("fd-paid", errors.paidAmount?.[0], true)} value={paidAmount} onChange={(e) => setPaidAmount(numeric(e.target.value))} inputMode="decimal" className="num" />
-                    </Field>
-                  ) : null}
-                  <Field id="fd-paid-on" label="Paid on *" error={errors.paidOn?.[0]}>
-                    <Input {...fieldA11y("fd-paid-on", errors.paidOn?.[0])} type="date" max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="num" />
-                  </Field>
-                </div>
-              )}
-            </fieldset>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field
+                id="fd-paid"
+                label="Paid now (৳)"
+                hint={Number(paidAmount) > Number(bill) ? `More than the bill (${formatBdt(bill)})` : `Due after this: ${formatBdt(Number(bill) - Number(paidAmount || 0))}. Leave empty if nothing is paid yet.`}
+                error={errors.paidAmount?.[0]}
+              >
+                <Input {...fieldA11y("fd-paid", errors.paidAmount?.[0], true)} value={paidAmount} onChange={(e) => setPaidAmount(numeric(e.target.value))} inputMode="decimal" className="num" placeholder="0" />
+              </Field>
+              {Number(paidAmount) > 0 ? (
+                <Field id="fd-paid-on" label="Paid on *" error={errors.paidOn?.[0]}>
+                  <Input {...fieldA11y("fd-paid-on", errors.paidOn?.[0])} type="date" max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className="num" />
+                </Field>
+              ) : null}
+            </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr]">
@@ -262,7 +232,7 @@ export function FundDialog({ data, fund, onClose }: { data: AdBudget; fund: Fund
             <Button variant="outline" onClick={onClose} disabled={pending}>
               Cancel
             </Button>
-            <Button onClick={save} disabled={pending || !providerId || credits.some((c) => !c.accountId || !c.amount) || (hasUsd && !usdRate)}>
+            <Button onClick={save} disabled={pending || !providerId || credits.some((c) => !c.accountId || !c.amount) || (hasUsd && !usdRate) || (!fund && Number(paidAmount) > Number(bill))}>
               <SaveIcon /> {fund ? "Save" : "Record Ad Fund"}
             </Button>
           </div>

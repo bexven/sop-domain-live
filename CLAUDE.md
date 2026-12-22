@@ -353,6 +353,17 @@ src/generated/     Prisma client (generated, git-ignored)
   Every new Ad budget action must call `logAd()`. Funds are loaded with `lockFund()` before changing them.
 - **Shipments** have Delete beside Edit and Reorder; the product order it came from stays; the product's History shows "deleted shipment S-n".
 
+## Round 18 (installments, orders ↔ shipments) — supersedes Rounds 9, 10 and 17 where they differ
+- **Installments = any amount, any number of times** (`domain/installments.ts`, `components/common/installments.tsx`): total · We paid · Due. Shared by ad fund
+  bills and shipping. No percentage or "half" shortcuts (owner's rule). A new fund has an optional "Paid now" amount.
+- **Shipping payments**: `ShipmentPayment`. `Shipment.shippingPaid` / `shippingPaidOn` are kept in step by `syncShipping()`; use `shippingStatus()`. A shipment
+  without a cost still goes by its paid tick. Load with `lockShipment()` before changing money. Tiles count part payments.
+- **Editing an order updates its shipment** field by field (`syncFromOrder()`), except fields changed by hand on the shipment, or a cost below what's paid; the message says what was kept.
+- **Delete order** (`orders.manage`): asks whether to delete its shipment too (ticked unless it arrived or has payments).
+- **Reorder** also adds a product order (ticked by default) when the product is in ordering, has an earlier order and the person has `orders.manage`.
+- **Alerts** (`services/supply-alerts.ts`) to the media buyer, Admins and Supply Chain: on arrival, and once when late (`lateAlertDue()`: from 10:00 the day after the
+  estimated day, sent by `runDueReminders`; `Shipment.lateNotifiedAt` resets when the estimated day changes).
+
 ## WhatsApp follow-up — removed (Dec 2026)
 - A WhatsApp follow-up / Pathao / Replibee module was built and then **removed at the owner's request** (no pages, nav, permissions,
   cron or webhooks remain). Its migrations (`20261209090000_whatsapp_followup`, `20261210090000_followup_sequence`,
