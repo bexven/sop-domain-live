@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { canAddProduct } from "@/lib/domain/resources";
 import { redirect } from "next/navigation";
+import { noAccessPath } from "@/lib/domain/no-access";
 import { BadgeCheckIcon, FlaskConicalIcon, HourglassIcon, XCircleIcon } from "lucide-react";
 import { EmptyState } from "@/components/common/empty-state";
 import { ViewTabs } from "@/components/common/list-view";
@@ -23,7 +24,7 @@ type TabKey = (typeof TABS)[number]["key"];
 
 export default async function ResearchPage({ searchParams }: PageProps<"/research">) {
   const user = await requireUser();
-  if (!canSeeEarlyStages(user)) redirect("/dashboard");
+  if (!canSeeEarlyStages(user)) redirect(noAccessPath("research"));
   const [board, sp] = await Promise.all([getResearchBoard(user), searchParams]);
   const canAdd = canAddProduct(user);
   const canApprove = can(user, "product.approve");

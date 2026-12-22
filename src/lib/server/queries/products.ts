@@ -71,7 +71,7 @@ export async function listProducts(viewer: Subject & BrandViewer & { id?: string
         stage: p.stage,
         stageBeforeKill: p.stageBeforeKill,
         campaignStatus: overallCampaignStatus(p.adCampaigns.map((c) => c.status)),
-        lanes: laneProgress(p.tasks, p.batches),
+        lanes: laneProgress(p.tasks, p.batches, p.stage),
         ordering: Boolean(p.orderingSince),
       }),
       assignees,

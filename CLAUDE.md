@@ -347,8 +347,23 @@ src/generated/     Prisma client (generated, git-ignored)
 - A WhatsApp follow-up / Pathao / Replibee module was built and then **removed at the owner's request** (no pages, nav, permissions,
   cron or webhooks remain). Its migrations (`20261209090000_whatsapp_followup`, `20261210090000_followup_sequence`,
   `20261210150000_replibee_sync`) had already run, so the tables (`Followup*`, `MessageTemplate`, `Replibee*`) stay in the schema,
-  unused. Leftover `followup.*` keys in `User.permissions` are ignored (`can()` never asks; the Roles page drops unknown keys).
+  unused.
   The full code is in git history (commits up to `45d1fe1`) if it's wanted again.
+
+## Audit phase 1 — fix and tidy (Dec 2026)
+- **Home row button = the task's real next step** (`MyTaskQuickAction`): creative → Send for review, Campaign Launch → **Launch**,
+  research → **Open research**, product approval → **Review product**.
+- **Stepper state `open`** ("0/3 approved", not ticked): a step the product is past but whose creative isn't all approved. `laneProgress()`
+  counts the newest batch while in Creative and **every batch** once Ready to launch / Live.
+- **Search** ranks with `searchScore()` (`domain/search.ts`): every typed word must appear; whole word > start > middle; no fuzzy letters.
+- **Sign-in returns to the page being opened**: `proxy.ts` adds `?next=` and passes the address in the `x-sop-path` header for
+  `requireUser()`; always go through `safeNextPath()` / `withNext()` (`domain/next-path.ts`, only paths inside the app).
+- **No access** → Home with a note (`/dashboard?denied=<area>`, `domain/no-access.ts`). A new gated page needs an area there + `AREA_FOR`.
+- **Real 404 for missing / hidden products**: `products/[id]/layout.tsx` checks on direct opens (a page under `loading.tsx` always
+  answers 200). That's why the Products list lives in `products/(list)/`: its `loading.tsx` must not wrap `[id]`.
+- **Pipeline board**: the 5 open stages fit a 1280 px screen (empty ones are slim); Completed / Dropped fold underneath.
+- `RETIRED_TASK_TYPES` (Landscape, Store listing) are hidden from Settings. Migration `20261222090000_remove_followup_permissions`
+  removed the leftover `followup.*` permission keys.
 
 ## Navigation feel (Nov 2026)
 - **Loading bar** (`components/shell/nav-progress.tsx`, in the app layout): starts on any same-site link click (document

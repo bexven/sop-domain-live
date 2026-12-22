@@ -1,8 +1,11 @@
 import "server-only";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Role } from "@/generated/prisma/enums";
+import { withNext } from "@/lib/domain/next-path";
 import { can, normalizePermissions, type Capability } from "@/lib/domain/permissions";
+import { noAccessPath, type NoAccessArea } from "@/lib/domain/no-access";
 import { db } from "../db";
 import { readSession } from "./session";
 
@@ -53,24 +56,34 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   };
 });
 
+/** The page being opened (set by `src/proxy.ts`). */
+const openingPath = async () => (await headers()).get("x-sop-path");
+
 /** For pages/layouts: redirect to /login (or /change-pin) when needed. */
 export async function requireUser(): Promise<CurrentUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
-  if (user.mustChangePin) redirect("/change-pin");
+  if (!user) redirect(withNext("/login", await openingPath()));
+  if (user.mustChangePin) redirect(withNext("/change-pin", await openingPath()));
   return user;
 }
 
-/** For pages only the Master Admin may open (Team). */
-export async function requireMaster(): Promise<CurrentUser> {
+/** For pages only the Master Admin may open (Team, Roles). */
+export async function requireMaster(area: NoAccessArea = "team"): Promise<CurrentUser> {
   const user = await requireUser();
-  if (!user.isMaster) redirect("/dashboard");
+  if (!user.isMaster) redirect(noAccessPath(area));
   return user;
 }
 
-/** For pages: require a capability, otherwise send the user home. */
+const AREA_FOR: Partial<Record<Capability, NoAccessArea>> = {
+  "overview.view": "overview",
+  "shipments.view": "shipments",
+  "adbudget.view": "ad-budget",
+  "settings.manage": "settings",
+};
+
+/** For pages: require a capability, otherwise send the user Home with a "no access" note. */
 export async function requireCapability(capability: Capability): Promise<CurrentUser> {
   const user = await requireUser();
-  if (!can(user, capability)) redirect("/dashboard");
+  if (!can(user, capability)) redirect(noAccessPath(AREA_FOR[capability]));
   return user;
 }

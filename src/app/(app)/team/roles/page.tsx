@@ -9,7 +9,7 @@ import { db } from "@/lib/server/db";
 export const metadata: Metadata = { title: "Roles & permissions" };
 
 export default async function RolesPage() {
-  await requireMaster();
+  await requireMaster("roles");
   const [team, roles, brands] = await Promise.all([
     getTeam(),
     getPermissionRoles(),

@@ -59,7 +59,7 @@ export function ListGroup({
 
 /** Column heading row (hidden on phones). Give it the same grid template as the rows. */
 export function ListColumns({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("hidden border-b border-[var(--line)] bg-[#fafbfc] px-3 py-1.5 text-[11px] font-medium tracking-[0.02em] text-slate-500 uppercase md:grid", className)}>{children}</div>;
+  return <div className={cn("hidden gap-x-3 border-b border-[var(--line)] bg-[#fafbfc] px-3 py-1.5 text-[11px] font-medium tracking-[0.02em] text-slate-500 uppercase md:grid", className)}>{children}</div>;
 }
 
 /** A dense, fully clickable row. Put the grid template in `className` so it matches `ListColumns`. */
@@ -114,9 +114,9 @@ export function StatStrip({ items }: { items: { label: string; value: number; hr
 }
 
 /** A ClickUp-style board column: coloured status tag + count on top, cards below on a light grey lane. */
-export function BoardColumn({ label, tone = "slate", count, empty, action, children }: { label: string; tone?: GroupTone; count: number; empty?: string; action?: React.ReactNode; children: React.ReactNode }) {
+export function BoardColumn({ label, group, tone = "slate", count, empty, action, children }: { label: string; /** Names the board when a page has several (screen readers). */ group?: string; tone?: GroupTone; count: number; empty?: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section aria-label={`${label}, ${count}`} className="flex min-w-0 flex-col rounded-panel bg-[#f7f8f9] p-1.5">
+    <section aria-label={`${group ? `${group}: ` : ""}${label}, ${count}`} className="flex min-w-0 flex-col rounded-panel bg-[#f7f8f9] p-1.5">
       <div className="flex items-center gap-2 px-1.5 pt-1 pb-2">
         <span className={cn("inline-flex h-[22px] items-center rounded-[5px] px-2 text-[11px] font-semibold tracking-[0.03em] text-white uppercase", TONE[tone])}>{label}</span>
         <span className="num text-meta text-slate-500">{count}</span>

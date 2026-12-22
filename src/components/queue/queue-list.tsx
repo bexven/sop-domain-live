@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BrandPill, DuePill, PriorityPill, TaskStatusPill } from "@/components/common/pills";
 import { cn } from "@/lib/utils";
-import { AssignQuickAction, ReadyQuickAction, ReviewQuickActions } from "./quick-actions";
+import { AssignQuickAction, MyTaskQuickAction, ReviewQuickActions } from "./quick-actions";
 import { ListColumns, ListGroup, type GroupTone } from "@/components/common/list-view";
 import { Thumbnail } from "@/components/common/thumbnail";
 import { UserAvatar } from "@/components/common/user-avatar";
@@ -22,7 +22,8 @@ const GROUPS = {
 export type QueueGroupKey = keyof typeof GROUPS;
 
 /** Task · Product · Status · Due · Person (one template for the header and every row). */
-export const WORK_COLS = "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7.5rem_10rem_minmax(2rem,auto)]";
+export const WORK_COLS = 
+  "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7.5rem_10rem_minmax(2rem,auto)] lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7.5rem_9.5rem_13rem]";
 
 export function WorkColumns() {
   return (
@@ -40,7 +41,7 @@ type AssignPerson = Parameters<typeof AssignQuickAction>[0]["people"][number];
 
 /**
  * One ClickUp-style group of workflow tasks on the Home page. The whole row opens the task (link overlay);
- * quick actions sit above it: Approve / Changes (reviews), Send for review (own work), Assign (unassigned).
+ * quick actions sit above it: Approve / Changes (reviews), the task's next step (own work: Send for review / Launch / Open research), Assign (unassigned).
  */
 export function QueueGroup({
   group,
@@ -115,7 +116,7 @@ export function QueueGroup({
               <span className="relative z-10 flex items-center justify-end gap-2 max-md:ml-auto">
                 {group === "review" && !watchOnly ? <ReviewQuickActions taskId={t.id} label={`${label}, ${t.product.name}`} /> : null}
                 {group === "review" && watchOnly ? <WaitingFor days={t.waitingDays} /> : null}
-                {mineOpen ? <ReadyQuickAction productId={t.product.id} taskId={t.id} label={`${label}, ${t.product.name}`} /> : null}
+                {mineOpen ? <MyTaskQuickAction type={t.type} productId={t.product.id} taskId={t.id} label={`${label}, ${t.product.name}`} /> : null}
                 {group === "unassigned" && canAssign ? (
                   <AssignQuickAction taskId={t.id} taskRole={t.role} brand={t.product.brand} people={people} viewerIsAdmin={viewerIsAdmin} />
                 ) : null}

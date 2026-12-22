@@ -6,6 +6,7 @@ import { getBrands } from "@/lib/server/queries/product";
 import Link from "next/link";
 import { InboxIcon, ListChecksIcon, UsersIcon } from "lucide-react";
 import { ListGroup, ListRow, StatStrip } from "@/components/common/list-view";
+import { NoAccessNotice } from "@/components/dashboard/no-access-notice";
 import { WelcomeGuide } from "@/components/dashboard/welcome-guide";
 import { BrandPill, DuePill, PriorityPill } from "@/components/common/pills";
 import { productScope } from "@/lib/server/services/brand-scope";
@@ -19,6 +20,7 @@ import { EmptyState } from "@/components/common/empty-state";
 import { Button } from "@/components/ui/button";
 import { QueueGroup } from "@/components/queue/queue-list";
 import { ROLE_LABELS } from "@/lib/domain/labels";
+import { noAccessLabel } from "@/lib/domain/no-access";
 import { can } from "@/lib/domain/permissions";
 import { requireUser } from "@/lib/server/auth/current-user";
 import { db } from "@/lib/server/db";
@@ -52,6 +54,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   const isAdmin = user.role === "ADMIN";
   const senior = can(user, "task.review");
   const sp = await searchParams;
+  const denied = noAccessLabel(sp.denied);
   const [q, products, team, boardTasks] = await Promise.all([
     getQueue(user),
     isAdmin ? listProducts(user) : Promise.resolve([]),
@@ -110,6 +113,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
   return (
     <>
       <AutoRefresh seconds={30} />
+      {denied ? <NoAccessNotice area={denied} /> : null}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-page text-slate-900">Home</h1>

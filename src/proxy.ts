@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { withNext } from "@/lib/domain/next-path";
 import { SESSION_COOKIE, verifySession } from "@/lib/server/auth/session-token";
 
 /**
@@ -11,20 +12,25 @@ import { SESSION_COOKIE, verifySession } from "@/lib/server/auth/session-token";
 // The service worker and the app manifest must load without a session.
 const PUBLIC_PATHS = ["/login", "/api/assets", "/api/telegram", "/api/cron", "/api/health", "/sw.js", "/manifest.webmanifest", "/icons"];
 
+/** Request header with the page being opened (always overwritten here, never trusted from the browser). */
+const PATH_HEADER = "x-sop-path";
+
 export async function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
+  const here = pathname + search;
   // "/" is the public front page (it only shows a Log in button).
   const isPublic = pathname === "/" || PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const secret = process.env.SESSION_SECRET;
   const session = secret ? await verifySession(request.cookies.get(SESSION_COOKIE)?.value, secret) : null;
 
   if (!session && !isPublic) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    url.search = "";
-    return NextResponse.redirect(url);
+    // Remember the page being opened (e.g. from an alert) so signing in continues there.
+    return NextResponse.redirect(new URL(request.method === "GET" ? withNext("/login", here) : "/login", request.url));
   }
-  return NextResponse.next();
+  // The server needs the address too: a revoked session passes this check and is sent to /login by `requireUser()`.
+  const headers = new Headers(request.headers);
+  headers.set(PATH_HEADER, here);
+  return NextResponse.next({ request: { headers } });
 }
 
 export const config = {

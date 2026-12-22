@@ -135,7 +135,7 @@ export function NewProductForm({
           <DialogTitle>Add Product</DialogTitle>
           <DialogDescription>
             {mode === "research"
-              ? "A new product: name it now, then fill in prices and the checklist on the next screen and submit for review."
+              ? "A new product: name it now, then fill in the supplier link, prices and weight on the next screen and submit for review."
               : "An older product that's already selling: no research or approval. It's listed as Live with its old creatives; you can also ask for new ones."}
           </DialogDescription>
         </DialogHeader>

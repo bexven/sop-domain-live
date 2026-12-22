@@ -3,8 +3,10 @@
 import { useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { CheckIcon, XIcon } from "lucide-react";
-import type { Stepper } from "@/lib/domain/stepper";
+import type { Stepper, StepState } from "@/lib/domain/stepper";
 import { cn } from "@/lib/utils";
+
+const STATE_WORDS: Record<StepState, string> = { done: "done", current: "current", open: "still in progress", upcoming: "upcoming", killed: "dropped" };
 
 /**
  * Full pipeline stepper for the product header. When `onSelect` is given, steps
@@ -53,6 +55,7 @@ export function PipelineStepper({
                 "relative flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ring-1 transition-[transform,box-shadow] duration-200 ease-out",
                 done && "bg-primary text-white ring-primary",
                 current && "bg-white text-primary ring-2 ring-primary",
+                step.state === "open" && "bg-accent text-primary ring-primary/60",
                 killed && "bg-rose-600 text-white ring-rose-600",
                 step.state === "upcoming" && "bg-white text-slate-500 ring-slate-300",
                 clickable && "group-hover:scale-110 group-hover:shadow-[0_0_0_4px_var(--color-accent)]",
@@ -64,20 +67,20 @@ export function PipelineStepper({
             <span
               className={cn(
                 "relative text-[11px] leading-tight font-medium transition-colors duration-200",
-                isSelected ? "text-accent-foreground" : current ? "text-slate-900" : killed ? "text-rose-700" : done ? "text-slate-700" : "text-slate-500",
+                isSelected ? "text-accent-foreground" : current ? "text-slate-900" : killed ? "text-rose-700" : done || step.state === "open" ? "text-slate-700" : "text-slate-500",
                 clickable && !isSelected && "group-hover:text-slate-900",
               )}
             >
               {step.label}
-              {current && stepper.progress ? (
+              {step.progress ? (
                 <span className="num block font-normal text-slate-500">
-                  {stepper.progress.approved}/{stepper.progress.total} approved
+                  {step.progress.approved}/{step.progress.total} approved
                 </span>
               ) : null}
               {current && stepper.note ? <span className="block font-normal text-slate-500">{stepper.note}</span> : null}
               {killed ? <span className="block font-normal">Dropped here</span> : null}
             </span>
-            <span className="sr-only">{step.state}</span>
+            <span className="sr-only">{STATE_WORDS[step.state]}</span>
           </>
         );
         return (
@@ -141,6 +144,7 @@ function CompactStepper({
                 "relative flex size-7 items-center justify-center rounded-full text-[11px] font-semibold ring-1 transition-[transform,box-shadow] duration-200",
                 done && "bg-primary text-white ring-primary",
                 current && "bg-white text-primary ring-2 ring-primary",
+                s.state === "open" && "bg-accent text-primary ring-primary/60",
                 killed && "bg-rose-600 text-white ring-rose-600",
                 s.state === "upcoming" && "bg-white text-slate-500 ring-slate-300",
                 isShown && "scale-110 shadow-[0_0_0_4px_var(--color-accent)]",
@@ -152,11 +156,11 @@ function CompactStepper({
           return (
             <li key={s.label} className={cn("flex items-center", i < stepper.steps.length - 1 && "flex-1")} aria-current={current ? "step" : undefined}>
               {clickable ? (
-                <button type="button" onClick={() => onSelect!(i)} aria-pressed={isShown} aria-label={`${s.label} (${s.state})`} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-90">
+                <button type="button" onClick={() => onSelect!(i)} aria-pressed={isShown} aria-label={`${s.label} (${STATE_WORDS[s.state]})`} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-90">
                   {dot}
                 </button>
               ) : (
-                <span aria-label={`${s.label} (${s.state})`}>{dot}</span>
+                <span aria-label={`${s.label} (${STATE_WORDS[s.state]})`}>{dot}</span>
               )}
               {i < stepper.steps.length - 1 ? <span className={cn("mx-1 h-[2px] flex-1 rounded-full", done ? "bg-primary" : "bg-slate-200")} aria-hidden /> : null}
             </li>
@@ -176,8 +180,8 @@ function CompactStepper({
             {step.label}
           </span>
           <span className="num font-normal text-slate-500">
-            {step.state === "current" && stepper.progress
-              ? `${stepper.progress.approved}/${stepper.progress.total} approved`
+            {step.progress
+              ? `${step.progress.approved}/${step.progress.total} approved`
               : step.state === "current" && stepper.note
                 ? stepper.note
               : step.state === "done"
@@ -209,7 +213,7 @@ export function MiniStepper({ stepper, className }: { stepper: Stepper; classNam
           className={cn(
             "h-1 w-3.5 rounded-full",
             s.state === "done" && "bg-primary",
-            s.state === "current" && "bg-primary/40",
+            (s.state === "current" || s.state === "open") && "bg-primary/40",
             s.state === "killed" && "bg-rose-500",
             s.state === "upcoming" && "bg-slate-200",
           )}

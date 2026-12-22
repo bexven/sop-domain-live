@@ -7,6 +7,7 @@ import { CornerDownLeftIcon, KanbanSquareIcon, ListChecksIcon, PlusIcon, SearchI
 import type { ProductStage } from "@/generated/prisma/enums";
 import { StagePill } from "@/components/common/pills";
 import { Thumbnail } from "@/components/common/thumbnail";
+import { searchScore } from "@/lib/domain/search";
 import type { NavItem } from "@/lib/domain/nav";
 import { paletteMoreAction, paletteProductsAction } from "@/lib/server/actions/search";
 import { NAV_ICONS } from "./nav-icons";
@@ -101,7 +102,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
             className="glass-strong fixed top-[12vh] left-1/2 z-50 w-[min(36rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-[18px] outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-[0.98]"
           >
             <DialogPrimitive.Title className="sr-only">Command palette</DialogPrimitive.Title>
-            <Command label="Command palette" loop className="flex flex-col">
+            <Command label="Command palette" loop filter={(_id, query, text) => searchScore((text ?? []).join(" "), query)} className="flex flex-col">
               <div className="flex items-center gap-2 border-b border-slate-900/[0.06] px-4">
                 <SearchIcon className="size-4 text-slate-500" />
                 <Command.Input
@@ -115,7 +116,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 <Command.Empty className="px-3 py-8 text-center text-body text-slate-500">No matches.</Command.Empty>
                 {canCreate ? (
                   <Command.Group heading="Actions">
-                    <PaletteItem value="add product new" onSelect={() => go("/products?add=1")}>
+                    <PaletteItem id="add" text="add product new" onSelect={() => go("/products?add=1")}>
                       <PlusIcon className="size-4 text-indigo-600" /> Add Product <Kbd>C</Kbd>
                     </PaletteItem>
                   </Command.Group>
@@ -124,7 +125,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                   {items.map((i) => {
                     const Icon = NAV_ICONS[i.key];
                     return (
-                      <PaletteItem key={i.key} value={`go ${i.label}`} onSelect={() => go(i.href)}>
+                      <PaletteItem key={i.key} id={`go-${i.key}`} text={`go ${i.label}`} onSelect={() => go(i.href)}>
                         <Icon className="size-4 text-slate-500" /> {i.label}
                         {i.key === "dashboard" ? <Kbd>G D</Kbd> : i.key === "pipeline" ? <Kbd>G P</Kbd> : null}
                       </PaletteItem>
@@ -136,7 +137,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                     <p className="px-3 py-2 text-meta font-normal text-slate-500">Loading…</p>
                   ) : (
                     products.map((p) => (
-                      <PaletteItem key={p.id} value={`${p.ref} ${p.name}`} onSelect={() => go(`/products/${p.id}`)}>
+                      <PaletteItem key={p.id} id={p.id} text={`${p.ref} ${p.name}`} onSelect={() => go(`/products/${p.id}`)}>
                         <Thumbnail src={p.imageUrl} alt="" className="size-6 rounded-md" />
                         <span className="min-w-0 flex-1 truncate">{p.name}</span>
                         <span className="num text-meta text-slate-500">{p.ref}</span>
@@ -148,7 +149,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 {more?.tasks.length ? (
                   <Command.Group heading="Tasks">
                     {more.tasks.map((t) => (
-                      <PaletteItem key={t.id} value={`task ${t.label} ${t.product} ${t.who ?? ""}`} onSelect={() => go(`/products/${t.productId}?task=${t.id}`)}>
+                      <PaletteItem key={t.id} id={t.id} text={`task ${t.label} ${t.product} ${t.who ?? ""}`} onSelect={() => go(`/products/${t.productId}?task=${t.id}`)}>
                         <ListChecksIcon className="size-4 text-slate-500" />
                         <span className="min-w-0 flex-1 truncate">
                           {t.label} <span className="text-slate-500">· {t.product}</span>
@@ -161,7 +162,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 {more?.board.length ? (
                   <Command.Group heading="Tasks board">
                     {more.board.map((t) => (
-                      <PaletteItem key={t.id} value={`board ${t.ref} ${t.title}`} onSelect={() => go(`/tasks?task=${t.id}`)}>
+                      <PaletteItem key={t.id} id={t.id} text={`board ${t.ref} ${t.title}`} onSelect={() => go(`/tasks?task=${t.id}`)}>
                         <KanbanSquareIcon className="size-4 text-slate-500" />
                         <span className="min-w-0 flex-1 truncate">{t.title}</span>
                         <span className="num text-meta text-slate-500">{t.ref}</span>
@@ -172,7 +173,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 {more?.orders.length ? (
                   <Command.Group heading="Orders">
                     {more.orders.map((o) => (
-                      <PaletteItem key={o.id} value={`order ${o.title} ${o.product}`} onSelect={() => go(`/products/${o.productId}?phase=orders`)}>
+                      <PaletteItem key={o.id} id={o.id} text={`order ${o.title} ${o.product}`} onSelect={() => go(`/products/${o.productId}?phase=orders`)}>
                         <TruckIcon className="size-4 text-slate-500" />
                         <span className="min-w-0 flex-1 truncate">
                           {o.title} <span className="text-slate-500">· {o.product}</span>
@@ -184,7 +185,7 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
                 {more?.shipments.length ? (
                   <Command.Group heading="Shipments">
                     {more.shipments.map((sh) => (
-                      <PaletteItem key={sh.id} value={`shipment ${sh.ref} ${sh.product}`} onSelect={() => go("/shipments")}>
+                      <PaletteItem key={sh.id} id={sh.id} text={`shipment ${sh.ref} ${sh.product}`} onSelect={() => go("/shipments")}>
                         <ShipIcon className="size-4 text-slate-500" />
                         <span className="min-w-0 flex-1 truncate">{sh.product}</span>
                         <span className="num text-meta text-slate-500">{sh.ref}</span>
@@ -206,10 +207,12 @@ export function CommandPalette({ items, canCreate }: { items: NavItem[]; canCrea
   );
 }
 
-function PaletteItem({ children, value, onSelect }: { children: React.ReactNode; value: string; onSelect: () => void }) {
+/** `id` keeps rows apart (two tasks can read the same); `text` is what the search looks in. */
+function PaletteItem({ children, id, text, onSelect }: { children: React.ReactNode; id: string; text: string; onSelect: () => void }) {
   return (
     <Command.Item
-      value={value}
+      value={id}
+      keywords={[text]}
       onSelect={onSelect}
       className="flex cursor-pointer items-center gap-2.5 rounded-control px-3 py-2 text-body text-slate-800 data-[selected=true]:bg-slate-900/[0.06]"
     >

@@ -3,9 +3,9 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckIcon, RotateCcwIcon, SendIcon } from "lucide-react";
+import { CheckIcon, ClipboardCheckIcon, FlaskConicalIcon, RocketIcon, RotateCcwIcon, SendIcon, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
-import type { Role } from "@/generated/prisma/enums";
+import type { Role, TaskType } from "@/generated/prisma/enums";
 import { ReassignMenu } from "@/components/task/reassign-menu";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -68,8 +68,19 @@ export function ReviewQuickActions({ taskId, label }: { taskId: string; label: s
   );
 }
 
-/** Maker on Home: jump straight to the "ready" form (links are added there). */
-export function ReadyQuickAction({ productId, taskId, label }: { productId: string; taskId: string; label: string }) {
+/** My open work on Home: the next step for that kind of task. Creative goes for review; the rest opens where it's done. */
+export function MyTaskQuickAction({ type, productId, taskId, label }: { type: TaskType; productId: string; taskId: string; label: string }) {
+  const own = OWN_STEP[type];
+  if (own) {
+    const Icon = own.icon;
+    return (
+      <Button asChild size="sm" variant="outline" className="h-7 px-2 text-meta">
+        <Link href={`/products/${productId}?task=${taskId}`} aria-label={`${own.text}: ${label}`}>
+          <Icon /> {own.text}
+        </Link>
+      </Button>
+    );
+  }
   return (
     <Button asChild size="sm" variant="outline" className="h-7 px-2 text-meta">
       <Link href={`/products/${productId}?task=${taskId}&ready=1`} aria-label={`Send ${label} for review`}>
@@ -78,6 +89,13 @@ export function ReadyQuickAction({ productId, taskId, label }: { productId: stri
     </Button>
   );
 }
+
+/** Tasks that aren't sent for review: what their button says. */
+const OWN_STEP: Partial<Record<TaskType, { text: string; icon: LucideIcon }>> = {
+  RESEARCH: { text: "Open research", icon: FlaskConicalIcon },
+  PRODUCT_APPROVAL: { text: "Review product", icon: ClipboardCheckIcon },
+  CAMPAIGN_LAUNCH: { text: "Launch", icon: RocketIcon },
+};
 
 type Person = { id: string; name: string; avatarColor: string; avatarAssetId: string | null; role: Role; isMaster: boolean; brandAccess: string[] };
 

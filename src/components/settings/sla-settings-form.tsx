@@ -32,7 +32,7 @@ export function SlaSettingsForm({ initial }: { initial: Row[] }) {
     <form onSubmit={submit} noValidate>
       <SettingsCard
         title="Task SLAs"
-        description="How long each task type has, in hours, counted from when the task unlocks. Sets the due date automatically; Admin can still change a single task's due date."
+        description="How long each task type has, in hours, counted from when the task is created. Sets the due date automatically; Admin can still change a single task's due date."
         footer={
           <Button type="submit" disabled={pending}>
             Save SLAs

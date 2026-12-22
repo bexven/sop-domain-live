@@ -35,9 +35,13 @@ export async function getMarginThresholds() {
 export function laneProgress(
   tasks: { type: TaskType; status: string; batchId: string | null }[],
   batches: { id: string; number: number }[],
+  stage: ProductStage,
 ) {
+  // While in Creative only the newest batch decides the step. Once launched, every batch still counts, so an
+  // older unfinished video isn't ticked just because a newer batch only asked for images.
   const batch = latestBatch({ batches } as never);
-  const live = tasks.filter((t) => batch && t.batchId === batch.id && t.status !== "CANCELLED");
+  const everyBatch = stage === "READY_TO_LAUNCH" || stage === "LIVE";
+  const live = tasks.filter((t) => t.batchId && (everyBatch || t.batchId === batch?.id) && t.status !== "CANCELLED");
   const of = (lane: "images" | "videos") => {
     const l = live.filter((t) => laneOf(t.type) === lane);
     return { approved: l.filter((t) => t.status === "APPROVED").length, total: l.length };
@@ -106,7 +110,7 @@ export async function getProductDetail(id: string, viewer: BrandViewer & { role?
     stage: p.stage,
     stageBeforeKill: p.stageBeforeKill,
     campaignStatus: overallCampaignStatus(p.adCampaigns.map((c) => c.status)),
-    lanes: laneProgress(p.tasks, p.batches),
+    lanes: laneProgress(p.tasks, p.batches, p.stage),
     ordering: Boolean(p.orderingSince),
   });
 

@@ -64,7 +64,7 @@ export default async function OverviewPage() {
         <section className="surface rounded-panel p-4 sm:p-5" aria-labelledby="workload">
           <h2 id="workload" className="text-section text-slate-900">Open tasks per person</h2>
           <p className="mt-0.5 mb-4 text-meta font-normal text-slate-500">
-            To do + revision, in review and locked (waiting on Phase 1).
+            To do, needs changes and in review.
             {o.unassigned ? <span className="font-medium text-amber-800"> {o.unassigned} unassigned.</span> : null}
           </p>
           <BarList
@@ -78,7 +78,7 @@ export default async function OverviewPage() {
               ),
               value: p.total,
               display: String(p.total),
-              title: `${p.name} (${ROLE_LABELS[p.role]}): ${p.todo} to do, ${p.review} in review, ${p.locked} locked`,
+              title: `${p.name} (${ROLE_LABELS[p.role]}): ${p.todo} to do, ${p.review} in review`,
             }))}
           />
         </section>

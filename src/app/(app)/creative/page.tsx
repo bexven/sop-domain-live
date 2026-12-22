@@ -127,7 +127,7 @@ export default async function CreativePage({ searchParams }: PageProps<"/creativ
                     {COLUMNS.map((col) => {
                       const items = laneRows.filter(col.match);
                       return (
-                        <BoardColumn key={col.key} label={col.title} tone={col.tone} count={items.length} empty={col.empty}>
+                        <BoardColumn key={col.key} group={lane === "images" ? "Images" : "Videos"} label={col.title} tone={col.tone} count={items.length} empty={col.empty}>
                           {items.map((t) => (
                             <li key={t.id}>
                               <CreativeCard t={t} />

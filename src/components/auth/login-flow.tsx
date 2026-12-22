@@ -7,12 +7,13 @@ import { ArrowLeftIcon, UsersIcon } from "lucide-react";
 import type { Role } from "@/generated/prisma/enums";
 import { RolePill } from "@/components/common/pill";
 import { UserAvatar } from "@/components/common/user-avatar";
+import { withNext } from "@/lib/domain/next-path";
 import { loginAction } from "@/lib/server/actions/auth";
 import { PinPad } from "./pin-pad";
 
 type Person = { id: string; name: string; role: Role; avatarColor: string; avatarAssetId?: string | null };
 
-export function LoginFlow({ roster }: { roster: Person[] }) {
+export function LoginFlow({ roster, next = null }: { roster: Person[]; next?: string | null }) {
   const router = useRouter();
   const reduce = useReducedMotion();
   const [selected, setSelected] = useState<Person | null>(null);
@@ -41,7 +42,7 @@ export function LoginFlow({ roster }: { roster: Person[] }) {
         setErrorKey((k) => k + 1);
         return;
       }
-      router.replace(result.data?.mustChangePin ? "/change-pin" : "/dashboard");
+      router.replace(result.data?.mustChangePin ? withNext("/change-pin", next) : (next ?? "/dashboard"));
       router.refresh();
     });
   }
@@ -61,7 +62,7 @@ export function LoginFlow({ roster }: { roster: Person[] }) {
         {!selected ? (
           <motion.div key="pick" {...slide}>
             <h1 className="text-page text-slate-900">Who&apos;s working?</h1>
-            <p className="mt-1 text-body text-slate-600">Choose your name to sign in.</p>
+            <p className="mt-1 text-body text-slate-600">{next ? "Choose your name to sign in and open the page you wanted." : "Choose your name to sign in."}</p>
             {roster.length === 0 ? (
               <div className="mt-8 flex flex-col items-center rounded-panel border border-dashed border-slate-300 bg-white/50 px-4 py-10 text-center">
                 <UsersIcon className="mb-3 size-5 text-slate-500" />

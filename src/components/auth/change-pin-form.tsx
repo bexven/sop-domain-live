@@ -8,7 +8,7 @@ import { UserAvatar } from "@/components/common/user-avatar";
 import { changePinAction } from "@/lib/server/actions/auth";
 import { PinPad } from "./pin-pad";
 
-export function ChangePinForm({ name, avatarColor, forced }: { name: string; avatarColor: string; forced: boolean }) {
+export function ChangePinForm({ name, avatarColor, forced, next = null }: { name: string; avatarColor: string; forced: boolean; next?: string | null }) {
   const router = useRouter();
   const reduce = useReducedMotion();
   const [first, setFirst] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function ChangePinForm({ name, avatarColor, forced }: { name: string; ava
         return;
       }
       toast.success("PIN updated", { description: "Use your new PIN next time you sign in." });
-      router.replace("/dashboard");
+      router.replace(next ?? "/dashboard");
       router.refresh();
     });
   }

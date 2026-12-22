@@ -3,7 +3,7 @@ import type { Role } from "@/generated/prisma/enums";
 /** First-login guide on Home: a few role-specific steps, each with a link to where it happens. */
 export type GuideStep = { text: string; href?: string; link?: string };
 
-const SEARCH: GuideStep = { text: "Find any product, task, order or shipment with Search (⌘K, or the search box in the sidebar)." };
+const SEARCH: GuideStep = { text: "Find any product, task, order or shipment with the Search button (or ⌘K / Ctrl K on a computer)." };
 
 export const GUIDE: Record<Role, { title: string; steps: GuideStep[] }> = {
   IMAGE_DESIGNER: {

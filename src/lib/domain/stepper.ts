@@ -12,7 +12,8 @@ import type { CampaignStatus, ProductStage } from "@/generated/prisma/enums";
 
 export const STEPPER_STEPS = ["Research & review", "Image creative", "Video creative", "Meta ads", "Ordering"] as const;
 
-export type StepState = "done" | "current" | "upcoming" | "killed";
+/** "open" = the product is already past this step, but its creative isn't all approved (e.g. a new batch on a live product). */
+export type StepState = "done" | "current" | "open" | "upcoming" | "killed";
 
 type Progress = { approved: number; total: number };
 
@@ -20,20 +21,19 @@ export type StepperInput = {
   stage: ProductStage;
   stageBeforeKill: ProductStage | null;
   campaignStatus: CampaignStatus | null;
-  /** Current batch, non-cancelled tasks, per lane. */
+  /** Non-cancelled tasks per lane: the newest batch while in Creative, every batch once launched. */
   lanes: { images: Progress; videos: Progress };
   /** The product was moved to ordering. */
   ordering: boolean;
 };
 
 export type Stepper = {
-  steps: { label: string; state: StepState }[];
+  /** `progress` ("0/3 approved") is set on the creative steps still being worked on. */
+  steps: { label: string; state: StepState; progress: Progress | null }[];
   /** Index of the current step; STEPPER_STEPS.length when completed. */
   index: number;
   killed: boolean;
   completed: boolean;
-  /** "2/3 approved" under the current creative step. */
-  progress: Progress | null;
   /** Short note under the current step while early ("Researching" / "Waiting for review"). */
   note: string | null;
 };
@@ -63,13 +63,15 @@ export function deriveStepper(input: StepperInput): Stepper {
   const completed = input.stage === "COMPLETED";
   const index = indexFor(input.stage, input);
   const steps = STEPPER_STEPS.map((label, i) => {
+    const lane = i === 1 ? input.lanes.images : i === 2 ? input.lanes.videos : null;
+    const unfinished = lane !== null && lane.total > 0 && !done(lane);
     let state: StepState;
-    if (i < index) state = "done";
+    if (i < index) state = unfinished && !killed && !completed ? "open" : "done";
     else if (i === index) state = killed ? "killed" : "current";
     else state = "upcoming";
-    return { label, state };
+    const progress = lane && lane.total > 0 && (state === "current" || state === "open") ? lane : null;
+    return { label, state, progress };
   });
-  const progress = killed ? null : index === 1 ? input.lanes.images : index === 2 ? input.lanes.videos : null;
   const note = killed ? null : input.stage === "RESEARCH" ? "Researching" : input.stage === "REVIEW" ? "Waiting for review" : null;
-  return { steps, index, killed, completed, progress: progress && progress.total > 0 ? progress : null, note };
+  return { steps, index, killed, completed, note };
 }

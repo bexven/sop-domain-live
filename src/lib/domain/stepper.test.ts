@@ -15,17 +15,26 @@ describe("deriveStepper", () => {
   it("image creative with progress", () => {
     const s = deriveStepper({ ...base, stage: "CREATIVE", lanes: { images: { approved: 1, total: 3 }, videos: { approved: 0, total: 2 } } });
     expect(s.index).toBe(1);
-    expect(s.progress).toEqual({ approved: 1, total: 3 });
+    expect(s.steps[s.index]!.progress).toEqual({ approved: 1, total: 3 });
   });
   it("video creative once every image task is approved", () => {
     const s = deriveStepper({ ...base, stage: "CREATIVE", lanes: { images: { approved: 3, total: 3 }, videos: { approved: 1, total: 2 } } });
     expect(s.index).toBe(2);
-    expect(s.progress).toEqual({ approved: 1, total: 2 });
+    expect(s.steps[s.index]!.progress).toEqual({ approved: 1, total: 2 });
   });
   it("meta ads while ready to launch / live, ordering once moved", () => {
     expect(states({ ...base, stage: "READY_TO_LAUNCH" })).toBe("dddcu");
     expect(states({ ...base, stage: "LIVE", campaignStatus: "RUNNING" })).toBe("dddcu");
     expect(states({ ...base, stage: "LIVE", ordering: true })).toBe("ddddc");
+  });
+  it("a live product's unfinished creative isn't ticked", () => {
+    const live = { ...base, stage: "LIVE" as const, lanes: { images: { approved: 0, total: 3 }, videos: { approved: 1, total: 1 } } };
+    expect(states(live)).toBe("dodcu");
+    expect(deriveStepper(live).steps[1]!.progress).toEqual({ approved: 0, total: 3 });
+    expect(deriveStepper(live).steps[2]!.progress).toBeNull();
+    // Nothing left to do once it's completed or dropped.
+    expect(states({ ...live, stage: "COMPLETED" })).toBe("ddddd");
+    expect(states({ ...live, stage: "KILLED", stageBeforeKill: "LIVE" })).toBe("dddku");
   });
   it("completed marks everything done", () => {
     const s = deriveStepper({ ...base, stage: "COMPLETED" });

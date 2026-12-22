@@ -46,6 +46,9 @@ export const TASK_TYPES = [
   "CAMPAIGN_LAUNCH",
 ] as const satisfies readonly TaskType[];
 
+/** No longer created (kept so older products still read right). Hidden from Settings. */
+export const RETIRED_TASK_TYPES: readonly TaskType[] = ["AD_IMAGE_LANDSCAPE", "STORE_LISTING"];
+
 export const TASK_TYPE_LABELS: Record<TaskType, string> = {
   RESEARCH: "Product Research",
   PRODUCT_APPROVAL: "Product approval",

@@ -1,5 +1,5 @@
 import "server-only";
-import { TASK_TYPES } from "@/lib/domain/labels";
+import { RETIRED_TASK_TYPES, TASK_TYPES } from "@/lib/domain/labels";
 import { db } from "../db";
 
 export async function getGeneralSettings() {
@@ -20,5 +20,5 @@ export async function getGeneralSettings() {
 export async function getSlaSettings() {
   const rows = await db.taskTypeConfig.findMany({ select: { taskType: true, slaHours: true } });
   const byType = new Map(rows.map((r) => [r.taskType, r.slaHours]));
-  return TASK_TYPES.map((taskType) => ({ taskType, slaHours: byType.get(taskType) ?? null }));
+  return TASK_TYPES.filter((t) => !RETIRED_TASK_TYPES.includes(t)).map((taskType) => ({ taskType, slaHours: byType.get(taskType) ?? null }));
 }
